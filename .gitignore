@@ -1,0 +1,30 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local data and logs (conversation history, memory DBs): never commit
+data/*
+!data/.gitkeep
+logs/
+*.db
+*.sqlite
+*.sqlite3
+
+# Secrets / local config
+.env
+.env.*
+*.pem
+*.key
+
+# Frontend (P3)
+node_modules/
+dist/
+
+# macOS / editors
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,9 @@
+# JARVIS runtime dependencies (Python 3.11). Pinned to the versions tested on
+# the MacBook Air M5 on 2026-11-23. Free/open-source only: no paid-API SDKs.
+#
+# Install:  .venv/bin/pip install -r requirements.txt
+# Full transitive pin set: requirements.lock (use for exact reproduction).
+fastapi==0.165.0
+uvicorn[standard]==0.54.0   # [standard] adds uvloop/httptools; websockets is needed for P2 streaming
+httpx==0.28.1
+pydantic==2.14.4
