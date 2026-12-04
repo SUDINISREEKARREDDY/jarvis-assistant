@@ -11,6 +11,10 @@ data/*
 !data/.gitkeep
 logs/
 *.db
+# SQLite sidecar files (they can hold conversation text)
+*.db-wal
+*.db-shm
+*.db-journal
 *.sqlite
 *.sqlite3
 

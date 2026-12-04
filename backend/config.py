@@ -16,8 +16,11 @@ import ipaddress
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Mapping, Optional
 from urllib.parse import urlsplit
+
+from backend.limits import DEFAULT_MAX_BACKUP_BYTES, MAX_MAX_BACKUP_BYTES, MIN_MAX_BACKUP_BYTES
 
 RESERVED_PORTS = {8000: "reserved for the AI Job Automation project"}
 LOOPBACK_HOSTNAMES = {"localhost"}
@@ -30,6 +33,12 @@ _LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR"}
 # for the rest of the request body.
 BODY_BYTES_PER_CHAR = 12
 BODY_OVERHEAD_BYTES = 1024
+# P1 storage. The default database lives in <repo>/data, derived from this file's
+# location (not the working directory). Path checks here are string-only; the
+# filesystem is checked at startup (backend.storage.files).
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DB_PATH = str(REPO_ROOT / "data" / "jarvis.db")
+_DB_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}\.db$")
 
 
 class ConfigError(ValueError):
@@ -94,6 +103,16 @@ def _model(env: Mapping[str, str], name: str, default: str, *, allow_empty: bool
     return raw
 
 
+def _check_db_path(path: str) -> None:
+    """String-only validation of JARVIS_DB_PATH (no filesystem access)."""
+    if path == ":memory:" or "\x00" in path or "?" in path or "#" in path:
+        raise ConfigError("JARVIS_DB_PATH must be a plain file path")
+    if not os.path.isabs(path) or os.path.normpath(path) != path:
+        raise ConfigError("JARVIS_DB_PATH must be an absolute, normalised path")
+    if not _DB_FILENAME_RE.match(os.path.basename(path)):
+        raise ConfigError("JARVIS_DB_PATH must end in a simple file name ending with .db")
+
+
 @dataclass(frozen=True)
 class Settings:
     host: str = "127.0.0.1"
@@ -111,6 +130,12 @@ class Settings:
     max_concurrent_chats: int = 2
     enable_docs: bool = False
     log_level: str = "INFO"
+    # P1. db_path=None means an in-memory, non-persistent database; only code can
+    # choose it (load_settings always sets a file path).
+    db_path: Optional[str] = None
+    backup_keep: int = 5
+    max_backup_bytes: int = DEFAULT_MAX_BACKUP_BYTES
+    session_idle_seconds: int = 1800
 
     def __post_init__(self) -> None:
         if not _is_loopback(self.host):
@@ -142,6 +167,15 @@ class Settings:
             raise ConfigError("JARVIS_FALLBACK_MODEL must differ from JARVIS_PRIMARY_MODEL")
         if self.log_level not in _LOG_LEVELS:
             raise ConfigError(f"JARVIS_LOG_LEVEL must be one of {sorted(_LOG_LEVELS)}")
+        if self.db_path is not None:
+            _check_db_path(self.db_path)
+        if not 1 <= self.backup_keep <= 50:
+            raise ConfigError("JARVIS_BACKUP_KEEP must be between 1 and 50")
+        if not MIN_MAX_BACKUP_BYTES <= self.max_backup_bytes <= MAX_MAX_BACKUP_BYTES:
+            raise ConfigError(f"JARVIS_MAX_BACKUP_BYTES must be between {MIN_MAX_BACKUP_BYTES} "
+                              f"and {MAX_MAX_BACKUP_BYTES}")
+        if not 60 <= self.session_idle_seconds <= 86400:
+            raise ConfigError("JARVIS_SESSION_IDLE_SECONDS must be between 60 and 86400")
 
     @property
     def ollama_base_url(self) -> str:
@@ -165,4 +199,9 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         max_concurrent_chats=_int(env, "JARVIS_MAX_CONCURRENT_CHATS", 2, 1, 16),
         enable_docs=_bool(env, "JARVIS_ENABLE_DOCS", False),
         log_level=_get(env, "JARVIS_LOG_LEVEL", "INFO").upper(),
+        db_path=_get(env, "JARVIS_DB_PATH", DEFAULT_DB_PATH),
+        backup_keep=_int(env, "JARVIS_BACKUP_KEEP", 5, 1, 50),
+        max_backup_bytes=_int(env, "JARVIS_MAX_BACKUP_BYTES", DEFAULT_MAX_BACKUP_BYTES,
+                              MIN_MAX_BACKUP_BYTES, MAX_MAX_BACKUP_BYTES),
+        session_idle_seconds=_int(env, "JARVIS_SESSION_IDLE_SECONDS", 1800, 60, 86400),
     )

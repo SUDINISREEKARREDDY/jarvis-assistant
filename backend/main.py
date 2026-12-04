@@ -16,9 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import sys
-import unicodedata
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Dict, List, Optional
 
@@ -29,16 +27,18 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.types import Scope
 
 from backend.config import ALLOWED_HOST_HEADERS, Settings, load_settings
+from backend.errors import HTTP_CODES as _HTTP_CODES
+from backend.errors import APIError, error_response
 from backend.middleware import BodySizeLimitMiddleware, RequestIDMiddleware, request_id_var
 from backend.ollama_service import OllamaError, OllamaService
+from backend.validation import clean_text
+
+__all__ = ["APIError", "ChatRequest", "ChatResponse", "app", "configure_logging",
+           "create_app", "error_response"]
 
 logger = logging.getLogger("jarvis")
-
-# C0 control characters except tab, newline and carriage return, plus DEL.
-_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 # --------------------------------------------------------------------------- #
@@ -65,44 +65,14 @@ def configure_logging(level: str) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Errors
+# Errors (APIError and error_response live in backend.errors; re-exported here)
 # --------------------------------------------------------------------------- #
-class APIError(Exception):
-    def __init__(self, status_code: int, code: str, message: str,
-                 headers: Optional[Dict[str, str]] = None) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-        self.headers = headers
-
-
-def _request_id_from_scope(scope: Scope) -> str:
-    return scope.get("state", {}).get("request_id", "-")
-
-
-def error_response(scope: Scope, status_code: int, code: str, message: str,
-                   headers: Optional[Dict[str, str]] = None,
-                   extra: Optional[Dict[str, Any]] = None) -> JSONResponse:
-    """Uniform error body. ``detail`` keeps FastAPI's conventional key."""
-    body: Dict[str, Any] = {
-        "detail": message,
-        "code": code,
-        "request_id": _request_id_from_scope(scope),
-    }
-    if extra:
-        body.update(extra)
-    return JSONResponse(body, status_code=status_code, headers=headers)
-
-
-_HTTP_CODES = {400: "bad_request", 404: "not_found", 405: "method_not_allowed",
-               413: "payload_too_large", 415: "unsupported_media_type"}
-
-
 def _install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(APIError)
     async def _api_error(request: Request, exc: APIError) -> JSONResponse:
-        return error_response(request.scope, exc.status_code, exc.code, exc.message, exc.headers)
+        extra = {"errors": exc.errors} if exc.errors else None
+        return error_response(request.scope, exc.status_code, exc.code, exc.message, exc.headers,
+                              extra=extra)
 
     @app.exception_handler(OllamaError)
     async def _ollama_error(request: Request, exc: OllamaError) -> JSONResponse:
@@ -143,18 +113,7 @@ class ChatRequest(BaseModel):
     @field_validator("message")
     @classmethod
     def _check_message(cls, value: str) -> str:
-        value = value.strip()
-        # Blank = nothing but whitespace and invisible format characters (zero-width
-        # space, BOM, joiners...). Those are kept inside real text (emoji use ZWJ).
-        if all(ch.isspace() or unicodedata.category(ch) == "Cf" for ch in value):
-            raise ValueError("message must not be empty")
-        if _CONTROL_CHARS_RE.search(value):
-            raise ValueError("message contains control characters")
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ValueError("message contains invalid unicode") from None
-        return value
+        return clean_text(value, field="message")
 
 
 class ChatResponse(BaseModel):
