@@ -17,6 +17,7 @@ P1 (opt-in storage):
   closes the database and reports a failed close (``app.state.shutdown_failed``).
 * Middleware order: RequestID → TrustedHost → OriginGuard → BodySizeLimit → routes.
 * 32-hex IDs (session, conversation, memory) are masked in the access log.
+* ``/app`` serves ``frontend/dist`` (GET only, strict CSP) when it has been built.
 
 Run with ``./run.sh`` (preferred) or ``uvicorn backend.main:app --host 127.0.0.1 --port 8001``.
 """
@@ -44,6 +45,7 @@ from backend.chat_service import router as chat_router
 from backend.concurrency import KeyedGate, TurnRunner
 from backend.config import ALLOWED_HOST_HEADERS, Settings, load_settings
 from backend.errors import HTTP_CODES as _HTTP_CODES
+from backend.frontend_app import router as frontend_router
 from backend.errors import APIError, api_error, error_response
 from backend.middleware import BodySizeLimitMiddleware, RequestIDMiddleware, request_id_var
 from backend.ollama_service import OllamaError, OllamaService
@@ -268,6 +270,7 @@ def create_app(settings: Optional[Settings] = None,
     app.include_router(chat_router)
     app.include_router(conversations_router)
     app.include_router(memories_router)
+    app.include_router(frontend_router)      # /app: the built web interface, if present
     return app
 
 

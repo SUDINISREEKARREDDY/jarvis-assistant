@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from p1_support import Gate, db_rows, decide, end, new_session, saved_conversation, say
+from p1_support import FakeClock, Gate, db_rows, decide, end, new_session, saved_conversation, say
 
 pytestmark = pytest.mark.anyio
 
@@ -19,8 +19,13 @@ async def test_chat_never_writes_memories(client, fake_ollama):
 
 
 async def test_memories_go_to_prompts_in_creation_order(client, fake_ollama):
+    # Order is (created_at, id); memories made within one millisecond tie and are ordered by
+    # their random id (design §7.12), so the clock moves between creations here.
+    clock = FakeClock()
+    client.app.state.clock = clock
     for text in ("first fact", "second fact", "third fact"):
         assert (await client.post("/memories", json={"content": text})).status_code == 201
+        clock.advance(0.001)
     sid = await new_session(client)
     reply = await say(client, sid, "hi")
     system = fake_ollama.calls[-1]["messages"][0]["content"]
