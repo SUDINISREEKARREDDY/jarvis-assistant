@@ -224,3 +224,22 @@ class Gate:
         if isinstance(self.reply, int):
             return httpx.Response(self.reply, json={"error": "boom"})
         return httpx.Response(200, json={"message": {"role": "assistant", "content": self.reply}})
+
+
+# ------------------------------------------------------------------ storage API (S11)
+def _turns(n, at, prefix="q"):
+    from backend.secret_scanner import redact
+    from backend.storage.repositories import SavedTurn
+    return [SavedTurn(redact(f"{prefix}{i}")[0], redact(f"a{i}")[0], False, False, "qwen3:4b", "stop",
+                      None, None, at + 2 * i, at + 2 * i + 1) for i in range(n)]
+
+
+async def insert_conversation(client, cid, title="t", turns=1, at=1_764_000_000_000, prefix="q"):
+    """Store a conversation directly (as a consented save would) with known timestamps."""
+    from backend.storage.repositories import save_session
+    return await client.app.state.db.run(save_session, cid, None, False, title, _turns(turns, at, prefix),
+                                         at)
+
+
+def hexid(n: int) -> str:
+    return f"{n:032x}"

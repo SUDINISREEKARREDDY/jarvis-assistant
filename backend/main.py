@@ -38,6 +38,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend.api import conversations_router, memories_router
 from backend.chat_service import ChatRequest, ChatResponse
 from backend.chat_service import router as chat_router
 from backend.concurrency import KeyedGate, TurnRunner
@@ -49,7 +50,7 @@ from backend.ollama_service import OllamaError, OllamaService
 from backend.origin_guard import OriginGuard
 from backend.sessions import SessionManager
 from backend.storage.database import Database, FatalShutdownError, StorageUnavailable
-from backend.storage.repositories import NotFound
+from backend.storage.repositories import Duplicate, LimitReached, NotFound
 
 __all__ = ["APIError", "ChatRequest", "ChatResponse", "app", "configure_logging",
            "create_app", "error_response"]
@@ -121,6 +122,14 @@ def _install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(NotFound)
     async def _not_found(request: Request, exc: NotFound) -> JSONResponse:
         return _from(request, api_error(f"{exc.kind}_not_found"))
+
+    @app.exception_handler(Duplicate)
+    async def _duplicate(request: Request, exc: Duplicate) -> JSONResponse:
+        return _from(request, api_error("memory_duplicate"))
+
+    @app.exception_handler(LimitReached)
+    async def _limit(request: Request, exc: LimitReached) -> JSONResponse:
+        return _from(request, api_error("memory_limit_reached"))
 
     @app.exception_handler(StorageUnavailable)
     async def _storage_closing(request: Request, exc: StorageUnavailable) -> JSONResponse:
@@ -253,6 +262,8 @@ def create_app(settings: Optional[Settings] = None,
         return JSONResponse(report, status_code=status_code)
 
     app.include_router(chat_router)
+    app.include_router(conversations_router)
+    app.include_router(memories_router)
     return app
 
 
