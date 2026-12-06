@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.config import ALLOWED_HOST_HEADERS, Settings, load_settings
+from backend.context import plan_first
 from backend.errors import HTTP_CODES as _HTTP_CODES
 from backend.errors import APIError, error_response
 from backend.middleware import BodySizeLimitMiddleware, RequestIDMiddleware, request_id_var
@@ -180,8 +181,9 @@ def create_app(settings: Optional[Settings] = None,
         if slots.locked():
             raise APIError(429, "busy", "JARVIS is busy with other requests. Try again shortly.",
                            headers={"Retry-After": "5"})
+        plan = plan_first((), (), body.message)       # no memories, no history: P0 payload
         async with slots:
-            result = await request.app.state.ollama.chat(body.message)
+            result = await request.app.state.ollama.chat(plan)
         # Lengths only: prompt and answer text are never logged.
         logger.info("chat ok model=%s fallback=%s chars_in=%d chars_out=%d",
                     result.model, result.fallback_used, len(body.message), len(result.text))
