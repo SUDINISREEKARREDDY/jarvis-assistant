@@ -1,0 +1,79 @@
+# JARVIS web interface (frontend/)
+
+React 19 + Vite 8, plain JavaScript. Served by the backend at `/app` once built.
+
+## Run, build, test
+
+```bash
+cd frontend
+npm ci --ignore-scripts      # exact versions from package-lock.json; no install scripts
+npm run dev                  # http://127.0.0.1:5173/app/  (proxies the API to 127.0.0.1:8001)
+npm run build                # writes frontend/dist; the backend serves it at /app
+npm test                     # vitest (jsdom + Testing Library)
+npm audit --omit=dev         # runtime dependencies only
+```
+
+`node_modules/` and `dist/` are ignored by `frontend/.gitignore`; only sources, `package.json`
+and `package-lock.json` are committed. Dependencies are limited to: react, react-dom, vite,
+@vitejs/plugin-react, vitest, jsdom, @testing-library/react, @testing-library/user-event,
+@testing-library/jest-dom (npm adds @testing-library/dom as their peer dependency).
+
+### Dev proxy
+
+`vite.config.js` proxies `/chat /sessions /conversations /memories /health` to
+`http://127.0.0.1:8001`, rewriting `Host` (so the backend's Host allowlist accepts it) and
+sending `Origin: http://127.0.0.1:8001` (so the OriginGuard sees a same-origin request). All API
+URLs in the code are relative.
+
+## Layout
+
+```
+frontend/
+  index.html, vite.config.js
+  src/main.jsx            chooses the live API or demo mode (?mock=1)
+  src/App.jsx             state and flows (sessions, save question, saved list, restore)
+  src/api.js              fetch client; ApiError {status, code, detail, retryAfter}
+  src/mockApi.js          demo mode: same API and error shapes, in memory only
+  src/sessionStore.js     session ID in sessionStorage (the only thing stored in the browser)
+  src/components/         SavedList, MessageList, AssistantReply, Composer, StatusPanel,
+                          SaveDialog, ConfirmDialog, Modal
+  src/styles.css          HUD theme
+  src/__tests__/          vitest suites
+```
+
+## Behaviour that must not regress (tested)
+
+- `/chat` shows "JARVIS is thinking…", then the whole reply.
+- **Finish chat** → `POST /sessions/{id}/end` → save dialog with **No preselected**; Enter and
+  Escape answer No; the decision is sent as a JSON boolean.
+- A failed save is shown as a failure ("nothing was saved") and the dialog stays open.
+- Reload: the stored session ID is used with `GET /sessions/{id}`; an expired session is
+  reported as discarded.
+- Messages are rendered as text nodes only (no `dangerouslySetInnerHTML`, no Markdown).
+- `localStorage` is never written; `sessionStorage` holds only `jarvis.session_id`.
+- Delete asks for confirmation (Cancel focused) and shows the 409 text when busy.
+- Demo mode when the backend is offline.
+
+## Streaming later
+
+v1 receives each reply whole (approved decision). `components/AssistantReply.jsx` is the only
+renderer of reply text and already takes `{text, streaming}`; a streaming client can feed it
+partial text without changing other components. No API field needs to change for that.
+
+## Security constraints for changes
+
+- The backend sends `script-src 'self'; style-src 'self'`: **no inline scripts, no inline
+  styles, no `style={…}` props**. Use classes in `styles.css`. The build sets
+  `assetsInlineLimit: 0` so nothing is inlined. `tests/test_frontend_static.py` checks the built
+  `index.html` when it exists.
+- Never render HTML from messages, titles or memories.
+- Never store conversation text in the browser.
+
+## Accessibility and theme
+
+Dark HUD theme (cyan accent, amber for warnings, red only for destructive actions), WCAG AA
+contrast (values in `styles.css`), visible focus outlines, landmarks (navigation, main, status
+aside), `role="log"` for messages, `role="alert"` for errors, modal dialogs with focus trap and
+focus return, full keyboard use, and `prefers-reduced-motion` disables animation. The layout
+collapses to two columns under 1100 px and to one (with a "saved conversations" toggle) under
+760 px.

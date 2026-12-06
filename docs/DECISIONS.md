@@ -27,3 +27,13 @@ Decisions that govern P1 work after the approved design (`P1_APPROVED_DESIGN.md`
 - **Behaviour:** a "thinking" indicator while the reply is generated, then the whole reply at once.
 - **Scope of the first version:** chat, the save-question dialog (No preselected), the saved-conversation list (open and continue), and delete with confirmation.
 - Technology: React + Vite (JavaScript), served by the backend at `/app`, no CDN assets, no UI kits or CSS frameworks.
+
+## Implementation decisions awaiting Product Owner confirmation (long run, 2026-12-06)
+
+- **Session-less `POST /chat`** is a P0 one-shot turn (P0's three response fields, no session,
+  nothing kept) instead of the contract's implicit session, because the protected P0 test
+  `test_errors::test_missing_primary_falls_back` compares the whole response body. Sessions start
+  with `POST /sessions`. Details: `docs/P1_API.md` §7.
+- **README (S13)** is unchanged; P1 is documented in `docs/P1_API.md`, `docs/USER_GUIDE.md` and
+  `docs/FRONTEND.md` until the README update is approved.
+- The web interface has no memories screen in v1 (memories are managed through `/memories`).
