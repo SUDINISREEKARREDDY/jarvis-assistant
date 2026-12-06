@@ -106,3 +106,121 @@ def scripted(*responses):
         return item
     behaviour.remaining = queue            # type: ignore[attr-defined]
     return behaviour
+
+
+# ------------------------------------------------------------------ sessions and storage (S10+)
+SAVE_QUESTION = "Would you like to save this conversation?"
+
+
+class FakeClock:
+    """Injectable unix-ms clock: ``client.app.state.clock = FakeClock()``."""
+
+    def __init__(self, start_ms: int = 1_764_000_000_000) -> None:
+        self.now = start_ms
+
+    def __call__(self) -> int:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += int(seconds * 1000)
+
+
+async def new_session(client, conversation_id=None):
+    body = {} if conversation_id is None else {"conversation_id": conversation_id}
+    r = await client.post("/sessions", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()["session_id"]
+
+
+async def say(client, sid, message="hello"):
+    r = await client.post("/chat", json={"message": message, "session_id": sid})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def end(client, sid):
+    r = await client.post(f"/sessions/{sid}/end")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def decide(client, sid, save):
+    return await client.post(f"/sessions/{sid}/decision", json={"save": save})
+
+
+async def saved_conversation(client, *messages):
+    """Run a session with these user messages and save it. Returns the conversation id."""
+    sid = await new_session(client)
+    for m in messages or ("hello",):
+        await say(client, sid, m)
+    await end(client, sid)
+    r = await decide(client, sid, True)
+    assert r.status_code == 200 and r.json()["saved"] is True, r.text
+    return r.json()["conversation_id"]
+
+
+def _rows(c):
+    return {
+        "conversations": c.execute("SELECT id, title, created_at, updated_at FROM conversations "
+                                   "ORDER BY id").fetchall(),
+        "messages": c.execute("SELECT id, conversation_id, role, content, created_at, model, "
+                              "finish_reason, prompt_tokens, completion_tokens, redacted FROM messages "
+                              "ORDER BY id").fetchall(),
+        "memories": c.execute("SELECT id, content, created_at, updated_at FROM memories "
+                              "ORDER BY id").fetchall(),
+    }
+
+
+async def db_rows(client):
+    """Every user-data row, read through the app's own database worker."""
+    return await client.app.state.db.run(_rows)
+
+
+async def db_digest(client) -> str:
+    import hashlib
+    import json
+    rows = await db_rows(client)
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def file_rows(path: str):
+    """Rows of a closed database file, opened read-only (never by the app)."""
+    import sqlite3
+    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        return _rows(c)
+    finally:
+        c.close()
+
+
+def raw_bytes(path: str) -> bytes:
+    """The database file plus its -wal and -journal (whatever exists), as raw bytes."""
+    out = b""
+    for suffix in ("", "-wal", "-journal"):
+        p = path + suffix
+        if os.path.exists(p):
+            with open(p, "rb") as f:
+                out += f.read()
+    return out
+
+
+class Gate:
+    """A FakeOllama behaviour that blocks until released (asyncio.Event)."""
+
+    def __init__(self, reply: str = "slow reply") -> None:
+        import asyncio
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self.reply = reply
+        self.calls = 0
+
+    async def __call__(self, request):
+        import httpx
+        self.calls += 1
+        self.entered.set()
+        await self.release.wait()
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        if isinstance(self.reply, int):
+            return httpx.Response(self.reply, json={"error": "boom"})
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": self.reply}})

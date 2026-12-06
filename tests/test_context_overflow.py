@@ -12,7 +12,7 @@ from backend.context import (NUM_CTX, PROMPT_BUDGET, RESPONSE_RESERVE, OverflowI
                              plan_first)
 from backend.ollama_service import (MAX_REPLY_CHARS, ChatResult, ContextOverflow, OllamaBadResponse,
                                     OllamaError, OllamaService, classify_overflow)
-from tests.p1_support import (V2_OVERFLOW_BODY_LLAMA, V2_OVERFLOW_BODY_QWEN, V2_OVERFLOW_STATUS,
+from p1_support import (V2_OVERFLOW_BODY_LLAMA, V2_OVERFLOW_BODY_QWEN, V2_OVERFLOW_STATUS,
                               V3_BODY, chat_response, overflow_body_text, overflow_response, scripted)
 
 pytestmark = pytest.mark.anyio

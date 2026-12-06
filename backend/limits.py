@@ -25,3 +25,10 @@ MAX_SCAN_CHARS = CONTENT_MAX_CHARS
 DEFAULT_MAX_BACKUP_BYTES = 256 * 2**20
 MIN_MAX_BACKUP_BYTES = 16 * 2**20
 MAX_MAX_BACKUP_BYTES = 2 * 2**30
+
+# Opt-in chat sessions (docs/P1_SESSION_API.md, decisions D2/D3). Sessions live only in memory.
+DEFAULT_MAX_SESSIONS = 20            # JARVIS_MAX_SESSIONS (1-200)
+MIN_MAX_SESSIONS = 1
+MAX_MAX_SESSIONS = 200
+MAX_TURNS_PER_SESSION = 200          # new turns per session; bounds memory
+SESSION_ID_RE = r"^[0-9a-f]{32}$"

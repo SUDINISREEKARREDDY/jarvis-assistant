@@ -72,8 +72,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     from backend.main import create_app
 
+    app = create_app(settings)
     uvicorn.run(
-        create_app(settings),
+        app,
         host=settings.host,
         port=settings.port,
         log_level=settings.log_level.lower(),
@@ -81,7 +82,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         server_header=False,
         proxy_headers=False,   # never trust X-Forwarded-* headers
     )
-    return 0
+    # Design §10.4.4 step 6: a database that could not be closed cleanly means status 1.
+    return 1 if getattr(app.state, "shutdown_failed", False) else 0
 
 
 if __name__ == "__main__":

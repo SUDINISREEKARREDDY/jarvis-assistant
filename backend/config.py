@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Mapping, Optional
 from urllib.parse import urlsplit
 
-from backend.limits import DEFAULT_MAX_BACKUP_BYTES, MAX_MAX_BACKUP_BYTES, MIN_MAX_BACKUP_BYTES
+from backend.limits import (DEFAULT_MAX_BACKUP_BYTES, DEFAULT_MAX_SESSIONS, MAX_MAX_BACKUP_BYTES,
+                            MAX_MAX_SESSIONS, MIN_MAX_BACKUP_BYTES, MIN_MAX_SESSIONS)
 
 RESERVED_PORTS = {8000: "reserved for the AI Job Automation project"}
 LOOPBACK_HOSTNAMES = {"localhost"}
@@ -136,6 +137,7 @@ class Settings:
     backup_keep: int = 5
     max_backup_bytes: int = DEFAULT_MAX_BACKUP_BYTES
     session_idle_seconds: int = 1800
+    max_sessions: int = DEFAULT_MAX_SESSIONS
 
     def __post_init__(self) -> None:
         if not _is_loopback(self.host):
@@ -176,6 +178,9 @@ class Settings:
                               f"and {MAX_MAX_BACKUP_BYTES}")
         if not 60 <= self.session_idle_seconds <= 86400:
             raise ConfigError("JARVIS_SESSION_IDLE_SECONDS must be between 60 and 86400")
+        if not MIN_MAX_SESSIONS <= self.max_sessions <= MAX_MAX_SESSIONS:
+            raise ConfigError(f"JARVIS_MAX_SESSIONS must be between {MIN_MAX_SESSIONS} "
+                              f"and {MAX_MAX_SESSIONS}")
 
     @property
     def ollama_base_url(self) -> str:
@@ -204,4 +209,6 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         max_backup_bytes=_int(env, "JARVIS_MAX_BACKUP_BYTES", DEFAULT_MAX_BACKUP_BYTES,
                               MIN_MAX_BACKUP_BYTES, MAX_MAX_BACKUP_BYTES),
         session_idle_seconds=_int(env, "JARVIS_SESSION_IDLE_SECONDS", 1800, 60, 86400),
+        max_sessions=_int(env, "JARVIS_MAX_SESSIONS", DEFAULT_MAX_SESSIONS, MIN_MAX_SESSIONS,
+                          MAX_MAX_SESSIONS),
     )

@@ -200,3 +200,41 @@ async def test_backup_failure_prevents_repair(tmp_path, monkeypatch):
     monkeypatch.setattr(bk, "make_backup", broken)
     code, out = await _repair(path)
     assert code == 1 and "backup failed" in out and _digest(path) == before
+
+
+# ------------------------------------------------------------------ API part (S10)
+@pytest.mark.parametrize("extra", [["user"], ["user", "user"], ["assistant"]])
+async def test_resume_of_incomplete_conversation_is_409(make_client, tmp_path, extra):
+    from backend.errors import CATALOGUE
+    path = db_path_in(tmp_path)
+    cid = "a" * 32
+    await _setup(path, {cid: extra})
+    before = _digest(path)
+    async with make_client(db_path=path) as c:
+        r = await c.post("/sessions", json={"conversation_id": cid})
+        assert r.status_code == 409
+        assert r.json()["code"] == "conversation_incomplete"
+        assert r.json()["detail"] == CATALOGUE["conversation_incomplete"][1]
+        assert len(c.app.state.sessions) == 0
+        assert c.app.state.gate.held(cid) is None              # the lock is released again
+        r = await c.post("/sessions", json={"conversation_id": cid})
+        assert r.status_code == 409 and r.json()["code"] == "conversation_incomplete"
+    assert _digest(path) == before                              # nothing was repaired implicitly
+
+
+async def test_after_repair_resume_works(make_client, tmp_path):
+    path = db_path_in(tmp_path)
+    cid = "b" * 32
+    await _setup(path, {cid: ["user"]})
+    code, _ = await _repair(path)
+    assert code == 0
+    async with make_client(db_path=path) as c:
+        r = await c.post("/sessions", json={"conversation_id": cid})
+        assert r.status_code == 201 and r.json()["turns"] == 1
+
+
+async def test_complete_conversations_unaffected_by_an_incomplete_one(make_client, tmp_path):
+    path = db_path_in(tmp_path)
+    await _setup(path, {"c" * 32: ["user"], "d" * 32: []})
+    async with make_client(db_path=path) as c:
+        assert (await c.post("/sessions", json={"conversation_id": "d" * 32})).status_code == 201

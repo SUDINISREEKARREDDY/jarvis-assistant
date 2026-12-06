@@ -11,6 +11,7 @@ rejects a message.
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, replace
 from typing import Iterable, List, Optional, Sequence, Tuple
@@ -18,6 +19,7 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 from backend.ollama_service import SYSTEM_PROMPT
 from backend.secret_scanner import prompt_safe
 
+log = logging.getLogger("jarvis.context")
 NUM_CTX = 4096
 RESPONSE_RESERVE = 1024                     # sent as options.num_predict
 SAFETY_MARGIN = 128
@@ -127,22 +129,30 @@ def build_candidates(turns_newest_first: Sequence[StoredTurn]) -> Tuple[Turn, ..
     """Prompt-safe turns that could ever fit; turns that can't are never rescanned."""
     out: List[Turn] = []
     cum = 0
+    hits = 0
     for st in turns_newest_first:
         raw = estimate_tokens(st.user) + estimate_tokens(st.assistant) + 2 * MSG_OVERHEAD
         if cum + raw > PROMPT_BUDGET:
             break
         u, u_hit = prompt_safe(st.user)
         a, a_hit = prompt_safe(st.assistant)
+        hits += int(u_hit) + int(a_hit)
         t = Turn(u, a, st.redacted or u_hit or a_hit)
         out.append(t)
         cum += t.est
+    if hits:
+        log.warning("history_rescan_hit messages=%d (redacted in the prompt only)", hits)
     return tuple(out)
 
 
 def build_system(memories: Sequence[str], candidates: Sequence[Turn]) -> str:
     system = SYSTEM_PROMPT
     if memories:
-        system += MEMORY_HEADER + "".join("\n- " + prompt_safe(m)[0] for m in memories)
+        safe = [prompt_safe(m) for m in memories]
+        hits = sum(1 for _text, hit in safe if hit)
+        if hits:
+            log.warning("memory_rescan_hit memories=%d (redacted in the prompt only)", hits)
+        system += MEMORY_HEADER + "".join("\n- " + text for text, _hit in safe)
     if any(t.redacted for t in candidates):
         system += REDACTION_NOTICE
     return system
