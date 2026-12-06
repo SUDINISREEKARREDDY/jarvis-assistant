@@ -36,9 +36,10 @@ frontend/
   src/mockApi.js          demo mode: same API and error shapes, in memory only
   src/sessionStore.js     session ID in sessionStorage (the only thing stored in the browser)
   src/components/         SavedList, MessageList, AssistantReply, Composer, StatusPanel,
-                          SaveDialog, ConfirmDialog, Modal
+                          SaveDialog, ConfirmDialog, Modal, ArcReactor (decorative ring)
   src/styles.css          HUD theme
-  src/__tests__/          vitest suites
+  src/__tests__/          vitest suites (api, app flows, mockApi, layout)
+  src/test/setup.js       per-test teardown: unmount, empty both storages, restore spies
 ```
 
 ## Behaviour that must not regress (tested)
@@ -53,6 +54,12 @@ frontend/
 - `localStorage` is never written; `sessionStorage` holds only `jarvis.session_id`.
 - Delete asks for confirmation (Cancel focused) and shows the 409 text when busy.
 - Demo mode when the backend is offline.
+- The arc-reactor ring is decorative: `aria-hidden`, not focusable, no inline styles, and still
+  under `prefers-reduced-motion`.
+- The saved-conversations drawer (narrow windows) has `aria-controls`; Escape closes it and
+  returns focus to its toggle; Escape inside a dialog answers the dialog only.
+- An unmounted App never touches `sessionStorage` (work that finishes after unmount is ignored),
+  so one test, or one closed view, can't clear another's session.
 
 ## Streaming later
 
@@ -74,6 +81,15 @@ partial text without changing other components. No API field needs to change for
 Dark HUD theme (cyan accent, amber for warnings, red only for destructive actions), WCAG AA
 contrast (values in `styles.css`), visible focus outlines, landmarks (navigation, main, status
 aside), `role="log"` for messages, `role="alert"` for errors, modal dialogs with focus trap and
-focus return, full keyboard use, and `prefers-reduced-motion` disables animation. The layout
-collapses to two columns under 1100 px and to one (with a "saved conversations" toggle) under
-760 px.
+focus return, full keyboard use, and `prefers-reduced-motion` disables animation.
+
+The approved **arc-reactor ring** motif is an inline SVG (`components/ArcReactor.jsx`): a small
+one in the header and a larger one in the empty chat. Its segment ring turns slowly (24 s) and
+its core glows; both stop under `prefers-reduced-motion`. It is hidden from assistive technology.
+
+**Narrow windows.** Under 1100 px the layout has two columns and the status panel moves below
+(collapsed, it shrinks to its toggle). Under 760 px it is one column: the page scrolls, the top
+bar stays visible, the chat keeps at least 70 % of the window height, and the saved-conversations
+drawer opens from the ☰ toggle (at most half the window high, scrolling inside). Under 420 px the
+subtitle is hidden and the chat buttons share the row. Layout rules are checked structurally in
+`layout.test.jsx` (jsdom has no layout engine); they have not been checked in a real browser.

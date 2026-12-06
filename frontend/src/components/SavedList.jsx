@@ -5,7 +5,7 @@ function when(iso) {
 
 export default function SavedList({ list, activeId, onOpen, onDelete, onLoadMore, onNewChat, open }) {
   return (
-    <nav className={`sidebar hud-panel${open ? " is-open" : ""}`} aria-label="Saved conversations">
+    <nav id="saved-sidebar" className={`sidebar hud-panel${open ? " is-open" : ""}`} aria-label="Saved conversations">
       <div className="panel-head">
         <h2 className="panel-title">Saved</h2>
         <button type="button" className="btn btn-primary btn-small" onClick={onNewChat}>

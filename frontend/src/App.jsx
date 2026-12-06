@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NETWORK_ERROR } from "./api.js";
 import { clearSessionId, loadSessionId, saveSessionId } from "./sessionStore.js";
+import ArcReactor from "./components/ArcReactor.jsx";
 import Composer from "./components/Composer.jsx";
 import ConfirmDialog from "./components/ConfirmDialog.jsx";
 import MessageList from "./components/MessageList.jsx";
@@ -62,6 +63,36 @@ export default function App({ initialApi, makeDemoApi }) {
   const [lastModel, setLastModel] = useState(null);
   const keySeq = useRef(0);
   const nextKey = () => `m${keySeq.current++}`;
+  const sidebarToggle = useRef(null);
+
+  // Work still in flight when the App unmounts (a closed tab, or the next test) must never
+  // touch sessionStorage: it would forget or overwrite a session that is not this App's.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const forgetSessionId = () => {
+    if (alive.current) clearSessionId();
+  };
+  const rememberSessionId = (id) => {
+    if (alive.current) saveSessionId(id);
+  };
+
+  // Escape closes the saved-conversations drawer (narrow windows) and returns focus to its toggle.
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        setSidebarOpen(false);
+        sidebarToggle.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sidebarOpen]);
 
   const remaining = useSecondsLeft(session?.expiresAt, Boolean(session && !session.expired));
 
@@ -138,7 +169,7 @@ export default function App({ initialApi, makeDemoApi }) {
       } catch (e) {
         if (cancelled) return;
         if (e.code === "session_not_found") {
-          clearSessionId();
+          forgetSessionId();
           setNotice("Your previous chat was not saved: it expired or JARVIS restarted, so its messages were discarded.");
         } else {
           setError(`Your previous chat could not be restored: ${e.detail}`);
@@ -153,7 +184,7 @@ export default function App({ initialApi, makeDemoApi }) {
   // A session that ran out of idle time is gone on the backend: say so honestly.
   useEffect(() => {
     if (session && !session.expired && remaining === 0) {
-      clearSessionId();
+      forgetSessionId();
       setDialog((d) => (d?.type === "save" ? null : d));
       setSession((s) => (s ? { ...s, expired: true } : s));
       setError("This chat expired after inactivity. JARVIS discarded its unsaved messages; nothing was saved.");
@@ -162,7 +193,7 @@ export default function App({ initialApi, makeDemoApi }) {
 
   // ---------------------------------------------------------------- helpers
   function sessionGone(message) {
-    clearSessionId();
+    forgetSessionId();
     setSession(null);
     setDialog(null);
     setMessages([]);
@@ -180,7 +211,7 @@ export default function App({ initialApi, makeDemoApi }) {
   }
 
   async function afterSessionClosed() {
-    clearSessionId();
+    forgetSessionId();
     setSession(null);
     if (viewing) {
       try {
@@ -211,7 +242,7 @@ export default function App({ initialApi, makeDemoApi }) {
       if (!s) {
         const created = await api.createSession();
         s = sessionFrom(created, created.expires_in_seconds);
-        saveSessionId(s.id);
+        rememberSessionId(s.id);
         setSession(s);
       }
       const r = await api.chat(s.id, message);
@@ -269,7 +300,7 @@ export default function App({ initialApi, makeDemoApi }) {
     try {
       const r = await api.decide(session.id, save === true);
       setDialog(null);
-      clearSessionId();
+      forgetSessionId();
       setSession(null);
       if (r.saved) {
         setNotice(r.created ? "Conversation saved on this computer." : "The new messages were added to the saved conversation.");
@@ -340,7 +371,7 @@ export default function App({ initialApi, makeDemoApi }) {
     try {
       const created = await api.createSession(viewing.id);
       const s = sessionFrom(created, created.expires_in_seconds);
-      saveSessionId(s.id);
+      rememberSessionId(s.id);
       setSession(s);
     } catch (e) {
       handleError(e, "This conversation cannot be continued");
@@ -414,13 +445,16 @@ export default function App({ initialApi, makeDemoApi }) {
       <header className="topbar">
         <button
           type="button"
+          ref={sidebarToggle}
           className="btn btn-icon sidebar-toggle"
           aria-expanded={sidebarOpen}
+          aria-controls="saved-sidebar"
           aria-label={sidebarOpen ? "Hide saved conversations" : "Show saved conversations"}
           onClick={() => setSidebarOpen((v) => !v)}
         >
           ☰
         </button>
+        <ArcReactor />
         <h1 className="brand">
           J.A.R.V.I.S <span className="brand-sub">local assistant</span>
         </h1>

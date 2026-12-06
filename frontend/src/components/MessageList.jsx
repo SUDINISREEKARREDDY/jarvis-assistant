@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import ArcReactor from "./ArcReactor.jsx";
 import AssistantReply from "./AssistantReply.jsx";
 
 export default function MessageList({ messages, pending, canLoadOlder, onLoadOlder, emptyHint }) {
@@ -14,7 +15,12 @@ export default function MessageList({ messages, pending, canLoadOlder, onLoadOld
           Load earlier messages
         </button>
       )}
-      {messages.length === 0 && !pending && <p className="empty muted">{emptyHint}</p>}
+      {messages.length === 0 && !pending && (
+        <div className="empty">
+          <ArcReactor size="large" />
+          <p className="muted">{emptyHint}</p>
+        </div>
+      )}
       {messages.map((m) => (
         <article key={m.key} className={`msg msg-${m.role}${m.pending ? " msg-pending" : ""}`}>
           <h3 className="msg-author">{m.role === "user" ? "You" : "JARVIS"}</h3>

@@ -176,21 +176,48 @@ button, textarea, input { font: inherit; color: inherit; }
 .choice { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
 .choice:has(input:checked) { border-color: var(--accent); background: rgba(79, 216, 255, 0.08); }
 
+/* ------------------------------------------------------------ arc-reactor ring (decorative) */
+.arc-reactor { flex: none; display: block; overflow: visible; }
+.arc-reactor-small { width: 26px; height: 26px; }
+.arc-reactor-large { width: 72px; height: 72px; margin: 0 auto 12px; opacity: 0.85; }
+.arc-ring-outer { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.arc-ring-inner { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0.7; }
+.arc-segment { fill: var(--accent); opacity: 0.55; }
+.arc-core { fill: var(--accent); filter: drop-shadow(0 0 4px rgba(79, 216, 255, 0.8)); }
+.arc-segments { transform-origin: 32px 32px; animation: arc-spin 24s linear infinite; }
+.arc-core { animation: arc-glow 4s ease-in-out infinite; }
+@keyframes arc-spin { to { transform: rotate(360deg); } }
+@keyframes arc-glow { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 1100px) {
   .layout, .layout.status-collapsed { grid-template-columns: 240px minmax(0, 1fr); }
   .status { grid-column: 1 / -1; }
+  .status.is-collapsed { padding: 6px 10px; }
+  .status.is-collapsed .panel-head { justify-content: flex-end; margin-bottom: 0; }
 }
 @media (max-width: 760px) {
+  /* One column. The page scrolls; the chat keeps a usable height of its own. */
+  .app { height: auto; min-height: 100%; }
+  .topbar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 10px; gap: 8px; }
+  .brand { letter-spacing: 0.18em; font-size: 16px; }
   .sidebar-toggle { display: inline-block; }
-  .layout, .layout.status-collapsed { grid-template-columns: minmax(0, 1fr); padding: 8px; }
-  .sidebar { display: none; }
+  .layout, .layout.status-collapsed { grid-template-columns: minmax(0, 1fr); padding: 8px; gap: 8px; }
+  .sidebar { display: none; max-height: 50vh; }
   .sidebar.is-open { display: flex; }
+  .chat { min-height: 70vh; }
+  .composer-row { flex-wrap: wrap; gap: 6px; }
   .msg { max-width: 100%; }
+  .modal-actions { flex-wrap: wrap; }
+}
+@media (max-width: 420px) {
+  .brand-sub { display: none; }
+  .chat-actions .btn { flex: 1 1 auto; }
 }
 
 /* ------------------------------------------------------------ motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .thinking-dots span { opacity: 1; }
+  .arc-segments, .arc-core { animation: none !important; }
 }
