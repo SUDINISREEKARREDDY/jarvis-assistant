@@ -33,8 +33,14 @@ With `conversation_id`: `"resumed": true`, `"conversation_id": "<id>"`, `"turns"
 Errors: 404 `conversation_not_found`; 409 `conversation_incomplete`; 409 `conversation_busy` (already open in another session); 429 `too_many_sessions` **[DECISION D2]**; 422 `invalid_request`; 503 `storage_unavailable`.
 
 ### 3.2 `POST /chat` (P0-compatible, replaces the design §7.4 persistence fields)
-Request: `{"message": "...", "session_id": "<id>"?}`. Without `session_id`, a new in-memory session is created and saves nothing (P0 clients keep working).
-Response `200`:
+Request: `{"message": "...", "session_id": "<id>"?}`.
+
+**Without `session_id`** (amended 2026-12-06, decision recorded in `docs/DECISIONS.md`, Product Owner): a one-shot,
+P0-compatible turn. The reply is exactly `{"assistant": "JARVIS", "response": "…", "model": "qwen3:4b"}`, with no
+`session_id` and no other field; no session is created and nothing is kept. Saved memories are still part of the
+prompt. P0 clients keep working unchanged. The web UI always starts a session first (`POST /sessions`).
+
+**With `session_id`**, response `200`:
 ```json
 {"assistant": "JARVIS", "response": "…", "model": "qwen3:4b",
  "session_id": "b1f0…", "turn": 3, "finish_reason": "stop", "redacted": false,
