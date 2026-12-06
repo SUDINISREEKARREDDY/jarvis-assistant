@@ -4,8 +4,7 @@ JARVIS is a local assistant: it runs on your Mac, talks to the Ollama models ins
 Mac, and keeps your data on your Mac. This guide covers P1: optional saving of chats, saved
 memories, and the web interface.
 
-> The README still describes P0. Its update (design step S13) is waiting for Product Owner
-> approval; until then this guide is the reference for P1.
+> The README summarises P1 (setup, configuration, backups, privacy); this guide covers daily use.
 
 ## 1. Start it
 

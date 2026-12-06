@@ -2,10 +2,9 @@
 
 Status: implemented on branch `p1-memory` (M3–M6). Source of truth for the contract:
 `docs/P1_SESSION_API.md` (approved, D1–D7) and `docs/P1_APPROVED_DESIGN.md` §7. This page
-describes what the code does, including the one deviation listed at the end.
+describes what the code does, including the session-less `/chat` behaviour (§7).
 
-> The README still describes P0. Updating it (design step S13) is waiting for Product
-> Owner approval; until then, this file and `docs/USER_GUIDE.md` are the P1 documentation.
+> The README has a summary; this file is the full reference.
 
 ## 1. Conventions
 
@@ -196,11 +195,12 @@ started with.
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
 - `/docs` stays off unless `JARVIS_ENABLE_DOCS=true`.
 
-## 7. Deviation from the approved contract (needs Product Owner confirmation)
+## 7. Session-less `POST /chat` (accepted by the Product Owner, 2026-12-06)
 
-`docs/P1_SESSION_API.md` describes `POST /chat` without `session_id` as creating an implicit
+The original contract described `POST /chat` without `session_id` as creating an implicit
 session and returning the full session response. The protected P0 test
 `tests/test_errors.py::test_missing_primary_falls_back` compares the **whole** response body
 with P0's three fields, so that behaviour would break a P0 test that must stay unchanged.
-Implemented instead: a session-less `/chat` is a P0 one-shot turn (P0 fields only, nothing kept,
-no session). Sessions start with `POST /sessions`. See `RUN_REPORT.md`.
+Implemented and accepted instead: a session-less `/chat` is a P0 one-shot turn (P0 fields only,
+nothing kept, no session). Sessions start with `POST /sessions`. See `docs/DECISIONS.md`
+(decision 1 of 2026-12-06) and `docs/P1_SESSION_API.md` §3.2.
