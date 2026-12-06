@@ -183,3 +183,80 @@ async def test_database_keeps_working_after_a_failed_cleanup_job(tmp_path, jarvi
     assert "cleanup failed (test): OperationalError" in jarvis_logs.text
     await db.close()                                              # nothing is left outstanding
     assert not db.lock_retained
+
+
+# ------------------------------------------------------------------ API part (S12)
+def _api_imports():
+    import backend.api.conversations as conv_api
+    from p1_support import db_rows, saved_conversation
+    return conv_api, db_rows, saved_conversation
+
+
+@pytest.mark.parametrize("kind", ["conversation", "memory"])
+async def test_checkpoint_failure_after_delete_still_204(client, monkeypatch, jarvis_logs, kind):
+    conv_api, db_rows, saved_conversation = _api_imports()
+
+    def failing(conn):
+        raise sqlite3.OperationalError("checkpoint injected")
+    monkeypatch.setattr(conv_api, "checkpoint_truncate", failing)
+    if kind == "conversation":
+        url = f"/conversations/{await saved_conversation(client, 'hello')}"
+    else:
+        url = f"/memories/{(await client.post('/memories', json={'content': 'x'})).json()['id']}"
+    r = await client.delete(url)
+    assert r.status_code == 204
+    await client.app.state.db.run(lambda c: None)            # the cleanup job has run
+    assert (await client.get(url)).status_code == 404
+    assert "cleanup failed (delete): OperationalError" in jarvis_logs.text
+    assert any(rec.levelname == "WARNING" and "cleanup failed" in rec.getMessage()
+               for rec in jarvis_logs.records)
+    assert "checkpoint injected" not in jarvis_logs.text
+    assert (await client.post("/memories", json={"content": "next request works"})).status_code == 201
+
+
+@pytest.mark.parametrize("kind", ["conversation", "memory"])
+async def test_checkpoint_busy_after_delete_is_info(client, monkeypatch, jarvis_logs, kind):
+    conv_api, db_rows, saved_conversation = _api_imports()
+    monkeypatch.setattr(conv_api, "checkpoint_truncate", lambda conn: (1, 10, 3))
+    if kind == "conversation":
+        url = f"/conversations/{await saved_conversation(client, 'hello')}"
+    else:
+        url = f"/memories/{(await client.post('/memories', json={'content': 'x'})).json()['id']}"
+    assert (await client.delete(url)).status_code == 204
+    await client.app.state.db.run(lambda c: None)
+    assert any(rec.levelname == "INFO" and "checkpoint after delete busy" in rec.getMessage()
+               for rec in jarvis_logs.records)
+
+
+class _FailCommit:
+    def __init__(self, conn):
+        self._c = conn
+
+    def execute(self, sql, *a):
+        if sql == "COMMIT":
+            raise sqlite3.OperationalError("disk I/O error")
+        return self._c.execute(sql, *a)
+
+
+@pytest.mark.parametrize("op", ["rename", "delete", "memory_create", "memory_update", "memory_delete"])
+async def test_failed_commit_is_503_and_changes_nothing(client, monkeypatch, op):
+    import backend.api.memories as mem_api
+    conv_api, db_rows, saved_conversation = _api_imports()
+    cid = await saved_conversation(client, "hello")
+    mid = (await client.post("/memories", json={"content": "orig"})).json()["id"]
+    before = await db_rows(client)
+    target = {"rename": (conv_api, "rename_conversation"), "delete": (conv_api, "delete_conversation"),
+              "memory_create": (mem_api, "create_memory"), "memory_update": (mem_api, "update_memory"),
+              "memory_delete": (mem_api, "delete_memory")}[op]
+    real = getattr(*target)
+    monkeypatch.setattr(*target, lambda c, *a: real(_FailCommit(c), *a))
+    r = {"rename": lambda: client.patch(f"/conversations/{cid}", json={"title": "new"}),
+         "delete": lambda: client.delete(f"/conversations/{cid}"),
+         "memory_create": lambda: client.post("/memories", json={"content": "new"}),
+         "memory_update": lambda: client.patch(f"/memories/{mid}", json={"content": "new"}),
+         "memory_delete": lambda: client.delete(f"/memories/{mid}")}[op]
+    resp = await r()
+    assert resp.status_code == 503 and resp.json()["code"] == "storage_unavailable"
+    assert "disk" not in resp.text
+    assert await db_rows(client) == before
+    assert len(client.app.state.gate) == 0

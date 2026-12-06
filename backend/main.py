@@ -166,7 +166,11 @@ def _install_error_handlers(app: FastAPI) -> None:
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         # Type only: exception messages can contain user data or internal paths.
         logger.error("unhandled error type=%s", type(exc).__name__)
-        return error_response(request.scope, 500, "internal_error", "Internal server error.")
+        # This handler runs in Starlette's ServerErrorMiddleware, outside RequestIDMiddleware,
+        # so the X-Request-ID header must be added here (design §7.1: every response has it).
+        rid = request.scope.get("state", {}).get("request_id")
+        return error_response(request.scope, 500, "internal_error", "Internal server error.",
+                              headers={"X-Request-ID": rid} if rid else None)
 
 
 # --------------------------------------------------------------------------- #
