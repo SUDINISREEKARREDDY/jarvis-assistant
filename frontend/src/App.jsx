@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NETWORK_ERROR } from "./api.js";
+import { NETWORK_ERROR, STREAM_INTERRUPTED, StreamSetupError } from "./api.js";
 import { clearSessionId, loadSessionId, saveSessionId } from "./sessionStore.js";
 import ArcReactor from "./components/ArcReactor.jsx";
 import Composer from "./components/Composer.jsx";
@@ -56,6 +56,9 @@ export default function App({ initialApi, makeDemoApi }) {
   const [viewing, setViewing] = useState(null);
   const [olderBefore, setOlderBefore] = useState(null);
   const [pending, setPending] = useState(false);
+  // Run 5: "Stream replies" (default on; this tab only, kept in memory, never stored).
+  const [streamReplies, setStreamReplies] = useState(true);
+  const [liveTurn, setLiveTurn] = useState(null); // { sessionId, stopping } while a streamed reply is running
   const [draft, setDraft] = useState("");
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -237,6 +240,7 @@ export default function App({ initialApi, makeDemoApi }) {
     setError(null);
     setNotice(null);
     const userKey = nextKey();
+    const liveKey = nextKey();
     setMessages((m) => [...m, { key: userKey, role: "user", content: message, redacted: false, pending: true }]);
     setDraft("");
     setPending(true);
@@ -248,9 +252,42 @@ export default function App({ initialApi, makeDemoApi }) {
         rememberSessionId(s.id);
         setSession(s);
       }
-      const r = await api.chat(s.id, message);
+      let r = null;
+      if (streamReplies && typeof api.chatStream === "function") {
+        setLiveTurn({ sessionId: s.id, stopping: false });
+        const onDelta = (t) =>
+          setMessages((m) =>
+            m.some((x) => x.key === liveKey)
+              ? m.map((x) => (x.key === liveKey ? { ...x, content: x.content + t } : x))
+              : [...m, { key: liveKey, role: "assistant", content: t, redacted: false, live: true }],
+          );
+        try {
+          r = await api.chatStream(s.id, message, { onDelta });
+        } catch (e) {
+          if (!(e instanceof StreamSetupError)) throw e;
+          r = null; // nothing was received: send the same message the ordinary way
+        } finally {
+          setLiveTurn(null);
+        }
+      }
+      if (r === null) r = await api.chat(s.id, message);
+      if (r.cancelled) {
+        setMessages((m) =>
+          m.map((x) =>
+            x.key === userKey
+              ? { ...x, pending: false, discarded: true, note: "Stopped: not part of this chat." }
+              : x.key === liveKey
+                ? { ...x, live: false, discarded: true, note: "Stopped: this partial reply is not kept." }
+                : x,
+          ),
+        );
+        setNotice("Reply stopped. That message and its partial reply are not part of this chat.");
+        return;
+      }
       setMessages((m) => [
-        ...m.map((x) => (x.key === userKey ? { ...x, pending: false, redacted: r.redacted } : x)),
+        ...m
+          .filter((x) => x.key !== liveKey)
+          .map((x) => (x.key === userKey ? { ...x, pending: false, redacted: r.redacted } : x)),
         { key: nextKey(), role: "assistant", content: r.response, redacted: false },
       ]);
       setLastModel(r.model);
@@ -271,11 +308,39 @@ export default function App({ initialApi, makeDemoApi }) {
           : prev,
       );
     } catch (e) {
-      setMessages((m) => m.filter((x) => x.key !== userKey));
+      if (e.code === STREAM_INTERRUPTED) {
+        // The backend finishes a turn even when the page loses the stream, so it may be in the chat.
+        setMessages((m) =>
+          m.map((x) =>
+            x.key === userKey
+              ? { ...x, pending: false }
+              : x.key === liveKey
+                ? { ...x, live: false, note: "Interrupted: the full reply may be in this chat after a reload." }
+                : x,
+          ),
+        );
+        setSession((prev) => (prev ? { ...prev, newTurns: prev.newTurns + 1 } : prev));
+        setError(
+          "The connection to JARVIS was interrupted while it was replying. Reload the page to see this chat as JARVIS has it.",
+        );
+        return;
+      }
+      setMessages((m) => m.filter((x) => x.key !== userKey && x.key !== liveKey));
       setDraft(message);
       handleError(e, "The message was not answered");
     } finally {
       setPending(false);
+    }
+  }
+
+  async function stopReply() {
+    if (!liveTurn || liveTurn.stopping) return;
+    setLiveTurn((t) => (t ? { ...t, stopping: true } : t));
+    try {
+      await api.cancelTurn(liveTurn.sessionId); // the stream then ends with "cancelled" (or "done" if too late)
+    } catch (e) {
+      setLiveTurn((t) => (t ? { ...t, stopping: false } : t));
+      handleError(e, "The reply could not be stopped");
     }
   }
 
@@ -518,6 +583,25 @@ export default function App({ initialApi, makeDemoApi }) {
                   </button>
                 </>
               )}
+              <label className="stream-toggle small">
+                <input
+                  type="checkbox"
+                  checked={streamReplies}
+                  disabled={pending}
+                  onChange={(e) => setStreamReplies(e.target.checked)}
+                />{" "}
+                Stream replies
+              </label>
+              {liveTurn && (
+                <button
+                  type="button"
+                  className="btn btn-small btn-danger"
+                  onClick={stopReply}
+                  disabled={liveTurn.stopping}
+                >
+                  {liveTurn.stopping ? "Stopping…" : "Stop"}
+                </button>
+              )}
               {active && session.state === "active" && (
                 <button type="button" className="btn btn-small btn-primary" onClick={finish} disabled={pending}>
                   Finish chat
@@ -537,7 +621,7 @@ export default function App({ initialApi, makeDemoApi }) {
           )}
           <MessageList
             messages={messages}
-            pending={pending}
+            pending={pending && !messages.some((m) => m.live)}
             canLoadOlder={Boolean(viewing && olderBefore)}
             onLoadOlder={loadOlder}
             emptyHint="Ask JARVIS anything. This chat is kept only in memory until you finish it and choose to save."

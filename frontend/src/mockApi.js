@@ -121,6 +121,44 @@ export function createMockApi({ delayMs = 400, now = () => Date.now(), voiceStat
         context: { history_messages: 0, history_messages_omitted: 0, memories: 0, retried: false },
       };
     },
+    // Simulated streaming (?mock=1): the same reply, word by word; Stop works through cancelTurn.
+    async chatStream(sessionId, message, { onStart, onDelta } = {}) {
+      const s = get(sessionId);
+      if (s.state !== "active") fail(409, "session_ended", "This session has ended. Start a new session.");
+      if (s.streaming) fail(409, "session_busy", "This session is busy with another reply.");
+      s.streaming = { cancelled: false };
+      try {
+        const reply = `Demo reply (no model is running): you said “${message}”.`;
+        onStart?.({ session_id: s.id, turn: s.baseTurns + s.turns.length + 1 });
+        await wait();
+        const parts = reply.match(/\S+\s*/g) || [reply];
+        for (const part of parts) {
+          if (s.streaming.cancelled) return { cancelled: true, turns: s.baseTurns + s.turns.length };
+          onDelta?.(part);
+          await new Promise((r) => setTimeout(r, Math.round(delayMs / 8)));
+        }
+        if (s.streaming.cancelled) return { cancelled: true, turns: s.baseTurns + s.turns.length };
+        s.turns.push({ user: message, assistant: reply, at: now() });
+        return {
+          assistant: "JARVIS",
+          response: reply,
+          model: "demo-model",
+          session_id: s.id,
+          turn: s.baseTurns + s.turns.length,
+          finish_reason: "stop",
+          redacted: false,
+          context: { history_messages: 0, history_messages_omitted: 0, memories: 0, retried: false },
+        };
+      } finally {
+        s.streaming = null;
+      }
+    },
+    async cancelTurn(id) {
+      const s = get(id);
+      const live = Boolean(s.streaming);
+      if (live) s.streaming.cancelled = true;
+      return { session_id: id, cancelled: live, turns: s.baseTurns + s.turns.length };
+    },
     async endSession(id) {
       const s = get(id);
       if (s.turns.length === 0) {

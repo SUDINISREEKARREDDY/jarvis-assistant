@@ -9,6 +9,10 @@ const KEY = "jarvis.session_id";
 
 function spyApi(overrides = {}, mode = "demo") {
   const api = createMockApi({ delayMs: 0 });
+  // These tests cover the POST /chat path (an API without streaming: the same path the page uses when
+  // "Stream replies" is off or the stream cannot be set up). Streaming: streaming.test.jsx.
+  delete api.chatStream;
+  delete api.cancelTurn;
   for (const k of Object.keys(api)) if (typeof api[k] === "function") api[k] = vi.fn(api[k]);
   Object.assign(api, overrides);
   api.mode = mode;

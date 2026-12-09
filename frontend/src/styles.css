@@ -131,6 +131,10 @@ button, textarea, input { font: inherit; color: inherit; }
 .msg-user { align-self: flex-end; background: rgba(79, 216, 255, 0.09); }
 .msg-assistant { align-self: flex-start; background: rgba(255, 255, 255, 0.025); }
 .msg-pending { opacity: 0.7; }
+.msg-discarded { opacity: 0.55; border-style: dashed; }
+.msg-streaming .msg-text::after { content: "▍"; margin-left: 2px; color: var(--accent); animation: caret 1s steps(2) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+.stream-toggle { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; }
 .msg-author { font: 600 11px var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
 .msg-user .msg-author { color: var(--muted); }
 .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -219,6 +223,7 @@ button, textarea, input { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .thinking-dots span { opacity: 1; }
+  .msg-streaming .msg-text::after { animation: none; }
   .arc-segments, .arc-core { animation: none !important; }
 }
 

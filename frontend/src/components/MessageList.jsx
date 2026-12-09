@@ -4,9 +4,10 @@ import AssistantReply from "./AssistantReply.jsx";
 
 export default function MessageList({ messages, pending, canLoadOlder, onLoadOlder, emptyHint }) {
   const endRef = useRef(null);
+  const tail = messages.length ? messages[messages.length - 1].content.length : 0;
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: "end" });
-  }, [messages.length, pending]);
+  }, [messages.length, pending, tail]);
 
   return (
     <div className="messages" role="log" aria-label="Messages" aria-live="polite" aria-relevant="additions">
@@ -22,13 +23,20 @@ export default function MessageList({ messages, pending, canLoadOlder, onLoadOld
         </div>
       )}
       {messages.map((m) => (
-        <article key={m.key} className={`msg msg-${m.role}${m.pending ? " msg-pending" : ""}`}>
+        <article
+          key={m.key}
+          className={`msg msg-${m.role}${m.pending ? " msg-pending" : ""}${m.live ? " msg-streaming" : ""}${
+            m.discarded ? " msg-discarded" : ""
+          }`}
+          aria-hidden={m.live || undefined}
+        >
           <h3 className="msg-author">{m.role === "user" ? "You" : "JARVIS"}</h3>
           {m.role === "assistant" ? (
-            <AssistantReply text={m.content} />
+            <AssistantReply text={m.content} streaming={Boolean(m.live)} />
           ) : (
             <div className="msg-text">{m.content}</div>
           )}
+          {m.note && <p className="msg-note">{m.note}</p>}
           {m.redacted && (
             <p className="msg-note">
               {m.stored
