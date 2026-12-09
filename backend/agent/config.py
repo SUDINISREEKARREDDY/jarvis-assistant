@@ -1,0 +1,64 @@
+"""The agent's local config file (plan §4.5): which tools are enabled, the approved roots, the app allowlist.
+
+JSON, optional. It must be a regular file (no symlink), owned by the user, not writable or readable by
+group/others (0600 or 0400), at most 64 KB. Unknown keys are refused. Without a file: the built-in tools of
+Tier 0–2 are enabled, the approved roots are EMPTY (folder tools refuse until roots are configured), and the
+app allowlist is the plan's default.
+"""
+from __future__ import annotations
+
+import json
+import os
+import stat
+from dataclasses import dataclass
+from typing import Optional, Tuple
+
+DEFAULT_APPS = ("Safari", "Notes", "Calendar", "Visual Studio Code")
+MAX_CONFIG_BYTES = 65536
+_KEYS = {"enabled_tools", "approved_roots", "apps"}
+
+
+class AgentConfigError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class AgentConfig:
+    enabled_tools: Optional[Tuple[str, ...]] = None          # None = every registered tool of Tier 0-2
+    approved_roots: Tuple[str, ...] = ()
+    apps: Tuple[str, ...] = DEFAULT_APPS
+
+
+def load_agent_config(path: Optional[str]) -> AgentConfig:
+    if path is None:
+        return AgentConfig()
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as e:
+        raise AgentConfigError(f"agent config file cannot be opened ({type(e).__name__})") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+            raise AgentConfigError("agent config file must be a regular owner-only file (0600)")
+        if st.st_size > MAX_CONFIG_BYTES:
+            raise AgentConfigError("agent config file is too large")
+        raw = os.read(fd, MAX_CONFIG_BYTES + 1)
+    finally:
+        os.close(fd)
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise AgentConfigError("agent config file is not valid JSON") from None
+    if not isinstance(data, dict) or set(data) - _KEYS:
+        raise AgentConfigError("agent config file has unknown keys")
+
+    def strings(key, default):
+        v = data.get(key, default)
+        if v is None and key == "enabled_tools":
+            return None
+        if not isinstance(v, (list, tuple)) or not all(isinstance(x, str) and 0 < len(x) <= 200 for x in v):
+            raise AgentConfigError(f"{key} must be a list of strings")
+        return tuple(v)
+
+    return AgentConfig(enabled_tools=strings("enabled_tools", None), approved_roots=strings("approved_roots", ()),
+                       apps=strings("apps", DEFAULT_APPS))

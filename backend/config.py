@@ -154,6 +154,10 @@ class Settings:
     voice_enabled: bool = False
     voice_token_file: Optional[str] = None
     voice_offline_after_s: float = 5.0
+    # Run 4 (E4): agent. LLM routing is off by default; the agent config file (enabled tools, approved roots,
+    # app allowlist) is optional, owner-only, JSON. With no file: Tier 0-2 tools, NO approved roots.
+    agent_llm_routing: bool = False
+    agent_config_file: Optional[str] = None
 
     def __post_init__(self) -> None:
         if not _is_loopback(self.host):
@@ -199,6 +203,10 @@ class Settings:
                               f"and {MAX_MAX_SESSIONS}")
         if self.voice_token_file is not None:
             _check_token_path(self.voice_token_file)
+        if self.agent_config_file is not None:
+            p = self.agent_config_file
+            if "\x00" in p or not os.path.isabs(p) or os.path.normpath(p) != p or not p.endswith(".json"):
+                raise ConfigError("JARVIS_AGENT_CONFIG_FILE must be an absolute, normalised path to a .json file")
         if not 2.0 <= self.voice_offline_after_s <= 60.0:
             raise ConfigError("JARVIS_VOICE_OFFLINE_AFTER_S must be between 2 and 60")
 
@@ -243,4 +251,6 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         voice_enabled=_bool(env, "JARVIS_VOICE_ENABLED", False),
         voice_token_file=env.get("JARVIS_VOICE_TOKEN_FILE", "").strip() or None,
         voice_offline_after_s=_float(env, "JARVIS_VOICE_OFFLINE_AFTER_S", 5.0, 2.0, 60.0),
+        agent_llm_routing=_bool(env, "JARVIS_AGENT_LLM_ROUTING", False),
+        agent_config_file=env.get("JARVIS_AGENT_CONFIG_FILE", "").strip() or None,
     )
