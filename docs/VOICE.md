@@ -72,6 +72,17 @@ either a control command (daemon rules) or an ordinary `POST /chat/stream` turn.
 The Phase 1b measurement tool (wake detection over 9 conditions, false wakes per hour, word error rate). Prepared and
 tested on arrays and fakes; never run with a microphone. See §8.
 
+## 3.5 Quickstart (Run 5): approved folder, agent config, backend
+- Approved folder: `~/JARVIS-Files` (0700, outside Desktop/Documents/Downloads, so no macOS prompt), with `hello.txt`.
+- Agent config (outside the repo): `~/Desktop/JARVIS-Development/jarvis-config/agent.json` (folder 0700, file 0600):
+  `{"approved_roots": ["/Users/<you>/JARVIS-Files"], "apps": ["Safari", "Notes", "Calendar", "Visual Studio Code"]}`.
+- Check it (read-only, prints result codes only):
+  `.venv/bin/python -m backend.agent.selfcheck --config ~/Desktop/JARVIS-Development/jarvis-config/agent.json`
+- Start the backend with voice and the agent:
+  `JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$HOME/Desktop/JARVIS-Development/jarvis-config/agent.json ./run.sh`
+- Start the daemon: `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh`. **Not usable yet:** it refuses until the
+  approved live session (microphone library installed, macOS Microphone permission; see `voice/LIVE_EVAL.md`).
+
 ## 4. Running the daemon on files
 - Unit and end-to-end tests (no models): `voice-env/bin/python -m pytest -p no:cacheprovider -m "not models" voice/tests`
   — `test_daemon.py` (fake engines, scripted backend) and `test_daemon_backend.py` (the real backend in-process with a
