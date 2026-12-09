@@ -11,6 +11,7 @@ from backend.agent.llm_router import LLMRouter, ollama_complete
 from backend.agent.orchestrator import Orchestrator
 from backend.agent.registry import Registry
 from backend.agent.tools_basic import register_basic
+from backend.agent.tools_mac import register_mac
 
 
 def audit_dir_for(settings) -> Optional[str]:
@@ -18,10 +19,12 @@ def audit_dir_for(settings) -> Optional[str]:
 
 
 def build_agent(settings, *, config: Optional[AgentConfig] = None, audit: Optional[AuditLog] = None,
-                launcher=None, clock=time.monotonic, ollama_transport=None) -> Orchestrator:
+                launcher=None, home: Optional[str] = None, clock=time.monotonic,
+                ollama_transport=None) -> Orchestrator:
     cfg = config if config is not None else load_agent_config(settings.agent_config_file)
     audit = audit if audit is not None else AuditLog(audit_dir_for(settings))
     registry = Registry(audit, enabled=cfg.enabled_tools)
     register_basic(registry)
+    register_mac(registry, cfg, launcher=launcher, home=home)
     llm = LLMRouter(ollama_complete(settings, transport=ollama_transport), registry)
     return Orchestrator(registry, llm=llm, llm_enabled=settings.agent_llm_routing, clock=clock)
