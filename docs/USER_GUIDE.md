@@ -20,7 +20,9 @@ JARVIS listens only on `127.0.0.1` (this Mac). It never sends prompts anywhere e
 ## 2. Chatting
 
 - Type in the box at the bottom. **Enter** sends, **Shift+Enter** adds a new line.
-- While JARVIS works you see "JARVIS is thinking…"; the whole reply then appears at once.
+- While JARVIS works you see "JARVIS is thinking…", then the reply appears as it is written
+  (**Stream replies**, on by default; untick it to get each reply in one piece). **Stop** ends a reply
+  early: that message and its partial reply are then not part of the chat and are never saved.
 - The right-hand **status panel** shows whether the backend and Ollama are reachable, the model
   that answered, the session state, the number of turns, and the **idle timeout**. Hide it with
   the arrow button.
@@ -109,6 +111,10 @@ nothing anywhere. A "Demo mode" badge is shown.
 | `JARVIS_ENABLE_DOCS` | `false` | interactive API docs at `/docs` |
 | `JARVIS_LOG_LEVEL` | `INFO` | log detail |
 
+Voice (optional, developer preview): `JARVIS_VOICE_ENABLED=true` turns on the voice routes and the Voice panel;
+`JARVIS_AGENT_CONFIG_FILE=<absolute path>` sets the folders and apps voice tools may use (see `docs/TOOLS.md`;
+on this Mac: `~/JARVIS-Files` only). The voice daemon cannot use the microphone yet; see `docs/VOICE.md`.
+
 ## 10. Troubleshooting
 
 | You see | Meaning / what to do |
@@ -120,3 +126,4 @@ nothing anywhere. A "Demo mode" badge is shown.
 | "Local storage is unavailable. Nothing was saved." | Disk full or the database is locked by another program; free space / close it, then try again. |
 | "This message plus your saved memories is too long…" | Shorten the message or delete memories. |
 | "Too many open sessions" | Finish other open chats (other tabs) first. |
+| "The connection to JARVIS was interrupted while it was replying" | Reload the page: the chat is restored as JARVIS kept it. |

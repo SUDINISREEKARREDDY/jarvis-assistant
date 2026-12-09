@@ -7,10 +7,10 @@ Ollama for the language model, a small web interface, and no paid or cloud APIs.
 this Mac, and keeps everything it stores in one SQLite file on this Mac. Prompts never leave the
 machine.
 
-**Status: P1 (opt-in conversation history, memories, web interface).** The branch `voice` (Run 4, not
-merged) adds streaming replies, a voice daemon that works on audio files, and a tool-agent library; the live
-microphone is prepared but not enabled (see [Voice and agent](#voice-and-agent-branch-voice-run-4) and
-[Roadmap](#roadmap)).
+**Status: P1 (opt-in conversation history, memories, web interface).** The branch `voice` (Runs 4–5, not
+merged) adds streaming replies (also in the web chat), a voice daemon that works on audio files, and voice tools in one
+approved folder; the live microphone is prepared but has never been opened (see
+[Voice and agent](#voice-and-agent-branch-voice-runs-45) and [Roadmap](#roadmap)).
 
 - User guide: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)
 - HTTP API reference: [`docs/P1_API.md`](docs/P1_API.md)
@@ -309,31 +309,34 @@ cd frontend && npm test                         # web interface (vitest, jsdom)
 Unit tests use a fake Ollama, run the app in-process (no ports) and use temporary folders or an
 in-memory database only; they never touch `data/`. Live tests do the same, with the real Ollama.
 
-## Voice and agent (branch `voice`, Run 4)
+## Voice and agent (branch `voice`, Runs 4–5)
 
 Everything here is **off or inert by default** and changes nothing for `POST /chat` or the web chat.
 
 - **Streaming:** `POST /chat/stream` (Server-Sent Events, sessions only) and `POST /sessions/{id}/cancel`. The
   transcript changes only when a turn completes, with the same redaction and limits as `POST /chat`.
-  Reference: [`docs/P1_API.md`](docs/P1_API.md) §3.
+  Reference: [`docs/P1_API.md`](docs/P1_API.md) §3. Run 5: the web chat streams too ("Stream replies", on by default,
+  with Stop and an automatic fallback to `POST /chat`; [`docs/FRONTEND.md`](docs/FRONTEND.md)). Rebuild with
+  `cd frontend && npm run build` to get it at `/app`.
 - **Voice daemon** (`voice/`): wake word "Hey JARVIS" → speech detection → speech-to-text (Parakeet) → streamed
   reply → speech (Kokoro). It is a separate process with its own environment and models **outside** the repo
   (`~/Desktop/JARVIS-Development/voice-env/` and `voice-models/`), and it talks to the backend only over loopback.
   Saving a voice conversation still needs an explicit Yes (spoken, from a short allowlist, or in the web
   interface); the default is No. **No audio is ever stored.**
-- **Microphone:** not enabled. The daemon and the live evaluation refuse to open a microphone unless
-  `JARVIS_VOICE_ALLOW_MICROPHONE=1` is set after the Product Owner's approval and the macOS permission step
-  ([`voice/LIVE_EVAL.md`](voice/LIVE_EVAL.md)). In Run 4 it was never opened; everything was tested on audio files.
+- **Microphone:** never opened so far. D7 is approved in principle; the Product Owner runs the guided session
+  ([`voice/LIVE_EVAL.md`](voice/LIVE_EVAL.md): `voice/live_setup.sh` installs the pinned library, then the live
+  evaluation with `JARVIS_VOICE_ALLOW_MICROPHONE=1`). The always-on daemon is not connected to the microphone yet.
 - **Voice status in the web interface:** set `JARVIS_VOICE_ENABLED=true` to turn on the `/voice/*` routes. The
   status panel then shows a Voice section and the top bar a microphone indicator with Stop listening. Demo without a
   daemon: `/app/?mock=1&voice=listening`.
 - **Agent** (`backend/agent/`): rules-first intent routing, a tool registry with risk tiers, confirmations and an
   append-only audit log (argument digests only). The tools are time and date, status, capabilities, opening an
-  allowlisted app, and searching and reading text files in **approved folders, of which there are none by default**.
-  There is no shell, no AppleScript and no tool above Tier 2. In Run 4 it is a tested library and is not reachable
-  over HTTP. LLM routing is off (`JARVIS_AGENT_LLM_ROUTING`).
+  allowlisted app, and searching and reading text files in **approved folders, of which there are none by default**
+  (this Mac: `~/JARVIS-Files` only, via `JARVIS_AGENT_CONFIG_FILE`). There is no shell, no AppleScript and no tool
+  above Tier 2. Run 5: the voice daemon asks it first through the token-protected `POST /voice/agent`; the web page
+  cannot call tools. LLM routing is off (`JARVIS_AGENT_LLM_ROUTING`).
 - Docs: [`docs/VOICE.md`](docs/VOICE.md), [`docs/TOOLS.md`](docs/TOOLS.md), decisions in
-  [`docs/DECISIONS.md`](docs/DECISIONS.md) ("Run 4").
+  [`docs/DECISIONS.md`](docs/DECISIONS.md) ("Run 4", "Run 5").
 - Voice tests run in the voice environment:
   `~/Desktop/JARVIS-Development/voice-env/bin/python -m pytest -p no:cacheprovider voice/tests`
   (add `-m "not models"` to skip the real-model tests).
@@ -346,8 +349,7 @@ Everything here is **off or inert by default** and changes nothing for `POST /ch
 - **Not verified with Ollama:** whether `shift: false` is honoured exactly at the context limit
   (A5), and what Ollama's own server log contains (A7: the log file was not where expected).
   JARVIS never sends prompts to Ollama's log on purpose, but Ollama's logging is outside its control.
-- **The web chat does not stream:** you see a "thinking" indicator, then the whole reply. (`POST /chat/stream`
-  exists on the `voice` branch for the voice daemon.)
+- **On `main` the web chat does not stream** (streaming is on the `voice` branch, Run 5).
 - **Voice is untested with a real microphone and room:** all voice numbers come from synthetic audio files.
 - **No memories screen** in the web interface yet (API only).
 - The web interface is tested in jsdom (and over HTTP), not yet in a real browser or with a
@@ -411,9 +413,9 @@ run.sh               start script with safety checks
 |---|---|
 | **P0** | Harden the chat backend: config, validation, errors, health, fallback, tests (**done**) |
 | **P1** | Opt-in conversation history, explicit memory, web interface (**implemented; live sign-off S14, manual smoke test S15 pending**) |
-| P2 | Streaming responses (**endpoint on branch `voice`, Run 4**; web chat still non-streaming) |
+| P2 | Streaming responses (**branch `voice`: endpoint in Run 4, web chat in Run 5**) |
 | P3 | Dashboard (a basic web interface was delivered early, in P1; still to come: e.g. a memories screen) |
 | P4 | Wire in rc3 `permissions.py`: confirmation flow and audit log |
 | P5 | macOS automation (app allowlist, confirmations). Run 4: Tier 0–2 tools as a library, no AppleScript; Tier 3+ awaits decisions |
-| P6 | Voice. Run 4 (branch `voice`): daemon on files (openWakeWord, Silero VAD, Parakeet/whisper.cpp, Kokoro/`say`); live microphone pending approval |
+| P6 | Voice. Branch `voice`: daemon on files (openWakeWord, Silero VAD, Parakeet/whisper.cpp, Kokoro/`say`), voice tools via `/voice/agent` (Run 5); live microphone session prepared for the Product Owner |
 | P7 | End-to-end tests and an install script |

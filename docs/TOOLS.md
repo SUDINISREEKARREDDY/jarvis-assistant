@@ -1,9 +1,16 @@
 # JARVIS tools (agent orchestration)
 
-Status: Run 4 (branch `voice`). Code: `backend/agent/`. Specification: plan §4.4–§4.6
-(`deliverables/JARVIS_VOICE_PLAN.md`). **In Run 4 the agent is a tested library and is not reachable over HTTP yet**:
-a route would need another approved include line in `backend/main.py` (exception E2 covered only `/voice/*`).
-Nothing here changes `POST /chat` or `POST /chat/stream`.
+Status: Run 5 (branch `voice`). Code: `backend/agent/`. Specification: plan §4.4–§4.6
+(`deliverables/JARVIS_VOICE_PLAN.md`). **Reachable only by the voice daemon, through `POST /voice/agent`** (inside the
+existing voice router, so `backend/main.py` is unchanged; token required; off unless `JARVIS_VOICE_ENABLED=true`; see
+`docs/VOICE.md` §5). The web page cannot call tools. Nothing here changes `POST /chat` or `POST /chat/stream`.
+
+Run 5 setup on this Mac: approved folder `~/JARVIS-Files` (0700, with `hello.txt`) and the agent config
+`~/Desktop/JARVIS-Development/jarvis-config/agent.json` (folder 0700, file 0600, outside the repo):
+`{"approved_roots": ["/Users/<you>/JARVIS-Files"], "apps": [...the default four...]}`. Start the backend with
+`JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=<that path> ./run.sh`. Read-only check:
+`.venv/bin/python -m backend.agent.selfcheck --config <that path>` (search and read `hello.txt`; `..`, absolute,
+hidden, missing and unapproved paths refused; prints result codes only, writes nothing, launches nothing).
 
 ## 1. How a request is handled
 1. **Rules first** (`router.py`, deterministic, no LLM). Whole-utterance matches only, after removing a leading
@@ -73,12 +80,12 @@ canonical JSON arguments — never the arguments), `result_code`, `duration_ms`,
 ### 6.1 `open_application` (Tier 1)
 Allowlist: Safari, Notes, Calendar, Visual Studio Code (the agent config may narrow it; only known apps can be listed;
 Terminal is never launchable). Launch is by bundle id with the fixed argv `["/usr/bin/open", "-b", <bundle id>]`, no
-shell, minimal environment, 5 s timeout, off the event loop. The launcher is injected; **in Run 4 it was never executed**
+shell, minimal environment, 5 s timeout, off the event loop. The launcher is injected; **in Runs 4–5 it was never executed**
 (tests use a mock, and an autouse guard fails any real launch attempt). Spoken: "Opening Safari."
 
 ### 6.2 Approved folders (Tier 2)
 - **Approved roots are EMPTY by default**: both folder tools refuse ("No folders are approved yet") until roots are
-  listed in the agent config file. Run 4 creates no folder (`~/JARVIS-Files` is only a suggestion).
+  listed in the agent config file. Run 5 created `~/JARVIS-Files` (D10, with `hello.txt`) and approved only that folder.
 - A root must be absolute, normalised, symlink-free, an existing folder owned by you, and NOT `/`, your home folder, a
   system folder, a hidden folder, `~/Library`, or inside `~/Desktop`, `~/Documents` or `~/Downloads` (those need a macOS
   Files-and-Folders permission; refusing them means no tool can raise a TCC prompt). A bad root stops the agent building.

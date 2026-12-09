@@ -1,7 +1,8 @@
 # JARVIS voice
 
-Status: **Run 4 complete (branch `voice`, not merged)**. Everything below runs on audio files; the live microphone is
-prepared but has never been opened (it needs the Product Owner's approval, D7 — see `voice/LIVE_EVAL.md`).
+Status: **Run 5 (branch `voice`, pushed, not merged)**. Everything below runs on audio files; the live microphone is
+prepared but has never been opened. D7 is approved in principle; the live session is run by the Product Owner
+(`voice/LIVE_EVAL.md`).
 
 Specification: `deliverables/JARVIS_VOICE_PLAN.md` (the approved plan, outside the repo). Measurements:
 `deliverables/VOICE_BENCHMARKS.md`. All accuracy numbers so far come from **synthetic audio**; no microphone has
@@ -20,6 +21,7 @@ ever been opened by JARVIS.
 |---|---|---|
 | Daemon source and tests | `voice/` | yes |
 | Pinned dependencies (with SHA-256) | `voice/requirements-voice.txt` | yes |
+| Live-session microphone library (pinned, NOT installed by default) | `voice/requirements-voice-live.txt`, installed only by `voice/live_setup.sh` | yes |
 | Virtual environment | `~/Desktop/JARVIS-Development/voice-env/` (Python 3.11) | **no** |
 | Models | `~/Desktop/JARVIS-Development/voice-models/` (or `JARVIS_VOICE_MODELS_DIR`) | **no** (never committed) |
 
@@ -42,11 +44,12 @@ ever been opened by JARVIS.
 | Module | Role |
 |---|---|
 | `backend_client.py` | the daemon's only network client: the backend on a loopback port, `trust_env=False`, no redirects; the per-boot token goes only to `/voice/*`; error bodies are reduced to a validated code |
-| `daemon.py` | the conversation loop: 80 ms frames → wake → VAD/endpoint → STT → rule commands or `POST /chat/stream` → sentence-by-sentence TTS; barge-in; hard Stop; spoken save confirmation; status pushes and the command long-poll |
+| `daemon.py` | the conversation loop: 80 ms frames → wake → VAD/endpoint → STT → rule commands, else `POST /voice/agent` (Run 5), else `POST /chat/stream` → sentence-by-sentence TTS; barge-in; hard Stop; spoken save confirmation; status pushes and the command long-poll |
 | `demo_file_conversation.py` | developer demo (not imported by the daemon): one real conversation on files with the real models, the real backend in-process (temporary database, deleted) and the real Ollama |
 
 Turn flow: wake ("Hey JARVIS", 0.5) → chime → listening (6 s) → speech → 700 ms of silence ends it → Parakeet →
-filter (blank/filler/low confidence → "Sorry, I didn't catch that.") → control words by rules → otherwise
+filter (blank/filler/low confidence → "Sorry, I didn't catch that.") → control words by rules → `POST /voice/agent`
+(Run 5: a tool result is spoken and opens no conversation; an agent error or "chat" falls through) → otherwise
 `POST /sessions` (first utterance only) and `POST /chat/stream` → each finished sentence is made speakable and
 synthesised while the model is still writing → follow-up window (8 s, no wake word needed) → standby.
 
@@ -64,9 +67,10 @@ daemon moved STT off the event loop).
 
 ### 3.3 Agent (M4–M5, `backend/agent/`)
 Intent routing (control words first, then fixed tool intents, then chat; LLM routing off by default), the tool
-registry, the audit log, confirmations and the Tier 0–2 tools are documented in `docs/TOOLS.md`. In Run 4 the agent is
-a tested library: it is **not** reachable over HTTP and the daemon does not call it yet, so a voice turn today is
-either a control command (daemon rules) or an ordinary `POST /chat/stream` turn.
+registry, the audit log, confirmations and the Tier 0–2 tools are documented in `docs/TOOLS.md`. Run 5 exposes it
+only to the daemon, through the token-protected `POST /voice/agent` (§5). Replies: `control` (obeyed by the daemon),
+`tool` (its `speech` is spoken; never raw error text), `confirm` (reserved: the daemon answers "I can't do that by
+voice yet." and does nothing) or `chat` (the ordinary streamed turn). Tool turns create no session.
 
 ### 3.4 Live-evaluation harness (M6, `voice/live_eval.py`)
 The Phase 1b measurement tool (wake detection over 9 conditions, false wakes per hour, word error rate). Prepared and
@@ -102,6 +106,7 @@ Voice status and control (M3, exception E2, `backend/api/voice.py`; off unless `
 |---|---|---|---|
 | `POST /voice/status` | daemon | per-boot token in `X-JARVIS-Voice-Token`; origin guard; ≤ 1 KB | fixed schema: `state`, `mic_open`, `speaking`, `echo_mode`, `wake_engine`, `wake_threshold`, `stt_engine`, `tts_engine`, `tts_voice`, `error` (code), `awaiting`, `tool_name`, `tool_tier`, `seq` — unknown fields are 422 |
 | `POST /voice/commands` | daemon | token; origin guard | `{"wait_s": 0–10}` → `{"commands": [...]}` (long-poll) |
+| `POST /voice/agent` (Run 5) | daemon | token; origin guard; ≤ 4 KB | `{"text": 1–1000 chars}` only (no ids, extra fields 422) → `{"kind": "control", "name"}` / `{"kind": "tool", "speech", "code"}` / `{"kind": "confirm", "prompt"}` / `{"kind": "chat"}`; 503 `agent_unavailable` if the agent config is invalid. Logged: kind and code only; the audit log keeps digests, never the text |
 | `GET /voice/status` | page | read-only; no text or ids | `{"enabled", "daemon": "online"/"offline"/"disabled", "heartbeat_age_s", "status"}`; `status` is null when offline (stale state is never shown) |
 | `GET /voice/events` | page | read-only | the same as SSE, on change, re-checked every 2 s, keep-alive every 15 s |
 | `POST /voice/control` | page | origin guard (cross-site refused) | `{"action": "stop_listening" | "resume" | "stop_speaking" | "end_conversation"}`; 409 `voice_offline` / `voice_disabled`; Stop is queued first |
@@ -153,23 +158,24 @@ states, or `offline`).
 - Only counts and timings are kept; no audio, no transcript text. The optional result file is new, 0600, no symlink.
 - The harness opens no network connection.
 
+### 6.5 Agent route and microphone source (Run 5)
+- `/voice/agent` runs nothing without the token (tested: no audit line); the transcript is never logged or audited
+  (tested with a marker word); tool turns create no session or conversation; `open` is never executed in tests.
+- `MicSource` takes an injected stream opener (tests use a fake); the real opener imports the library lazily, only
+  after the permission check; the queue is bounded; `close()` stops the stream, wakes a blocked reader and clears every
+  buffer (tested; with the fake opener the reader wakes in well under 1 ms).
+- The default voice-env must contain no microphone library (static test). After `voice/live_setup.sh`, only the pinned
+  `sounddevice` is allowed, and tests still block importing it.
+
 ## 7. Licences
 See `voice/models.md` (manifest with SHA-256, sources, attribution). Key points: the openWakeWord pretrained model is
 CC BY-NC-SA 4.0 (non-commercial, accepted for private use, D2); Parakeet weights are CC-BY-4.0 (attribution);
 Kokoro Apache-2.0; Silero MIT; Whisper MIT; Piper is not used (D3).
 
-## 8. Live evaluation (later, needs Product Owner approval)
-The exact steps are in `voice/LIVE_EVAL.md`. In short:
-1. The Product Owner approves D7 ("approve, no audio kept" is the plan's recommendation).
-2. A small follow-up change pins the microphone library (`sounddevice`) in a new `voice/requirements-voice-live.txt`
-   and lets the "no microphone library installed" check allow exactly that package. Run 4 did not install it.
-3. From Terminal.app: `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh --live-eval --out <new file>.json`, type
-   `YES`, and allow Terminal's microphone access when macOS asks. The orange menu-bar dot shows while it is open.
-4. The protocol: 50 "Hey JARVIS" (3 distances × 3 noise levels), 60 minutes of room audio for false wakes, and 30
-   read-aloud commands for word error rate. Online metrics only; nothing is recorded.
-5. Afterwards: System Settings → Privacy & Security → Microphone → Terminal off (or
-   `tccutil reset Microphone com.apple.Terminal`). The numbers go into `deliverables/VOICE_BENCHMARKS.md` as
-   MEASURED (live).
+## 8. Live evaluation (Product Owner session)
+Guided script: `voice/LIVE_EVAL.md` (install with `voice/live_setup.sh`, permission on, the 1b protocol with
+headphones or speakers and a push-to-talk fallback, results, permission off and verification, optional removal).
+Not run by the engineer: no microphone library has been installed and no device opened.
 
 ## 9. Known limitations
 - All accuracy and latency numbers come from synthetic audio on files; real-room accuracy, real-microphone latency and
@@ -177,5 +183,8 @@ The exact steps are in `voice/LIVE_EVAL.md`. In short:
 - Sound-alike names ("Charvi", "Jervis" …) can wake the pretrained model (34/112 near-miss clips fired in Phase 0); a
   wake only opens a listening window, and the long-term fix is a custom model with speaker verification (Phase 6).
 - On speakers (no headphones) barge-in by voice is limited; half-duplex raises the wake threshold while speaking.
-- The end-to-end demo with the real language model has not run yet (Ollama was not running during Run 4).
-- The daemon does not call the agent yet; tools are reachable only as a library (`docs/TOOLS.md`).
+- The end-to-end demo with the real language model has not run yet (Ollama was not running during Runs 4–5).
+- The always-on daemon is not wired to the microphone and speakers yet (`voice/run_voice.sh` without options still
+  refuses); only the live-evaluation harness can use the microphone, in the Product Owner's session.
+- Tools by voice: open an allowlisted app, search/read in approved folders (`~/JARVIS-Files`), time, status and help.
+  Anything needing a confirmation is refused by voice for now.

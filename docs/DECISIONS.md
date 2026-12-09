@@ -107,3 +107,28 @@ below was applied as an **assumption to be confirmed**.
 15. **No Tier 3/4 tools exist.** The confirmation rules (Tier 3: voice or UI; Tier 4: voice and UI; one-shot; 10 s; taint) are tested only with test-only tools.
 16. **The live-eval harness keeps no transcript text**, only word-error counts. Live use needs a microphone library (`sounddevice`) that Run 4 did not install or download. It is a separate, small change after D7 is approved (`voice/LIVE_EVAL.md`).
 17. **Live-model steps depend on Ollama**, which was not running at any check in Run 4. These are the M2 live TTFT test, the M3 real-LLM demo and the M6 live suite. JARVIS only ever acts as an Ollama client, so none of them could run; the report lists them as NOT RUN. The final idle gate polled once a minute from 09:02 to 10:02 (61 polls): unreachable every time.
+
+## Run 5 (2026-12-09, branch `voice`) — Product Owner decisions and how they were applied
+
+### Product Owner decisions (from the Run 5 brief, 2026-12-09)
+| # | Decision | How it was applied in Run 5 |
+|---|---|---|
+| D7 | Live microphone: **approved in principle**; in this run no microphone is opened, no input library installed or imported, no macOS prompt | Mic-ready code with an injected opener (tested with fakes), the library pinned without installing (`voice/requirements-voice-live.txt`), `voice/live_setup.sh` and the guided `voice/LIVE_EVAL.md` for the Product Owner. Nothing was installed; no device was opened. |
+| D10 | Approved folder **`~/JARVIS-Files`**, created only if absent, 0700, one harmless `hello.txt`; nothing else on the Mac becomes accessible | Created 2026-12-09 11:04 (it did not exist; exclusive create, never overwrite). The agent config outside the repo (`jarvis-config/agent.json`, 0600) lists only that root. |
+| D11 | **No Tier 3/4 tools** | None registered. A `confirm` reply is refused by voice ("I can't do that by voice yet."). |
+| Push | Push approved for branch `voice` only, to the private `origin` repo; no merge, PR, force push, tag or history rewrite | Pushed 2026-12-09 10:55 (1add533) and again at the end of Run 5 (plain fast-forward). `-u` set the branch's upstream in `.git/config` (a local tracking entry, not `git config` by hand). |
+| Streaming UI | Streaming in the web page approved | `POST /chat/stream` with "Stream replies" (default on, in memory), Stop, fallback to `/chat` (`docs/FRONTEND.md`). |
+
+### Implementation decisions (Run 5)
+1. **`POST /voice/agent` lives inside the existing voice router** (`backend/api/voice.py`), so `backend/main.py` is unchanged (no new edit approved). Daemon token required; text only (1–1000 chars, ≤ 4 KB, no ids); logs kind and code only.
+2. **Tests inject the launcher, home folder and agent config through `app.state.agent_overrides`.** Production never sets it; without it the agent is built from settings exactly as in `build_agent`.
+3. **Any agent failure falls back to an ordinary chat turn** (unreachable, 503, bad reply, no token), so voice chat keeps working when tools are unavailable.
+4. **`confirm` is refused by voice** until confirmations by voice/UI are wired end to end (none is reachable with Tier 0–2 tools today, except a tainted plan).
+5. **Tool speech is spoken, never document text**: a read says "Reading hello.txt (N words)."; the untrusted document stays in the reply data only.
+6. **Run 4's "agent not reachable over HTTP" static test was vacuous for routes** (FastAPI 0.165 exposes included routers as `original_router`); the new test walks both and first asserts that it sees `/chat`, `/chat/stream` and the `/voice/*` routes.
+7. **`backend/agent/selfcheck.py`**: a read-only check of the real setup (no writes, in-memory audit, a launcher that refuses).
+8. **The microphone library was pinned with `pip install --dry-run --report`** (binary wheels only, no cache, output in the session scratchpad, deleted). `numpy` uses the same pin and hash as `requirements-voice.txt`.
+9. **The voice static test allows `sounddevice` only with the marker that `live_setup.sh` writes** and only at the pinned version; the default voice-env must have no input library.
+10. **A broken stream is never resent** by the web page (the backend finishes and keeps the turn, P1 rule); only a stream that could not be set up falls back to `/chat`.
+11. **`frontend/dist` was not rebuilt** (not needed by the brief); a manual check of streaming needs `npm run build` or `npm run dev`.
+12. **The always-on daemon is still not connected to the microphone and speakers.** Only the live-evaluation harness can open the microphone, in the Product Owner's session.

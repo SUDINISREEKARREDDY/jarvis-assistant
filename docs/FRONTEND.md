@@ -44,7 +44,7 @@ frontend/
 
 ## Behaviour that must not regress (tested)
 
-- `/chat` shows "JARVIS is thinking…", then the whole reply.
+- `/chat` shows "JARVIS is thinking…", then the whole reply; streaming shows thinking only until the first delta.
 - **Finish chat** → `POST /sessions/{id}/end` → save dialog with **No preselected**; Enter and
   Escape answer No; the decision is sent as a JSON boolean.
 - A failed save is shown as a failure ("nothing was saved") and the dialog stays open.
@@ -61,11 +61,25 @@ frontend/
 - An unmounted App never touches `sessionStorage` (work that finishes after unmount is ignored),
   so one test, or one closed view, can't clear another's session.
 
-## Streaming later
+## Streaming (Run 5)
 
-v1 receives each reply whole (approved decision). `components/AssistantReply.jsx` is the only
-renderer of reply text and already takes `{text, streaming}`; a streaming client can feed it
-partial text without changing other components. No API field needs to change for that.
+- "Stream replies" (checkbox in the chat header) is **on by default**, kept in React state only (per tab; never
+  stored). On: `api.chatStream` → `POST /chat/stream` (SSE `start`, `delta`…, then `done` | `error` | `cancelled`).
+  Off, or when the stream cannot be set up (network error, non-2xx, not `text/event-stream`, no body): the same
+  message goes through `POST /chat`; nothing was received, so nothing is shown twice.
+- "JARVIS is thinking…" until the first delta; then the text grows in place (a caret, static under reduced motion).
+  The growing message is `aria-hidden`; the `done` body replaces it with a new message, so screen readers announce
+  the reply once, on completion.
+- **Stop** (shown while streaming) → `POST /sessions/{id}/cancel`; on `cancelled` both messages stay visible, marked
+  "not kept", with a notice. The backend did not add the turn.
+- `error` event: like a failed `/chat` turn (messages removed, text back in the box, alert); no resend.
+- Stream broken mid-reply (`stream_interrupted`): not resent (the backend finishes and keeps the turn); the partial
+  text stays, marked, and the alert says to reload to see the chat as JARVIS has it.
+- Demo mode streams word by word and supports Stop. Save dialog unchanged (No preselected).
+- `frontend/dist` (what `/app` serves) is built by `npm run build`; Run 5 did not rebuild it, so build before a
+  manual check of streaming.
+- Tests: `src/__tests__/streaming.test.jsx`. `app.test.jsx` / `layout.test.jsx` use an API without `chatStream`, so
+  they keep covering the `/chat` path.
 
 ## Security constraints for changes
 
