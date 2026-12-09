@@ -63,3 +63,47 @@ the Product Owner changes them.
     architect, changeable. Measured on 2026-12-06 (run 1, M8): full offline suite 46.4 s (1204 tests); files that
     existed before run 1 (P0 + S1–S5): 35.1 s (789 tests); the 415 tests added in run 1: 9.9 s, of which 5.4 s is
     the design's own 5 s busy-timeout test (`test_failure_recovery::test_outside_write_lock_gives_503_after_busy_timeout`).
+
+## Run 4 (2026-12-09, branch `voice`) — voice and agent; assumptions awaiting Product Owner confirmation
+
+The Product Owner authorised the voice plan's recommendations (`deliverables/JARVIS_VOICE_PLAN.md` §7). Each item
+below was applied as an **assumption to be confirmed**.
+
+### Authorised decisions, as applied
+| # | Decision | How it was applied in Run 4 |
+|---|---|---|
+| D1 | Wake phrase "Hey JARVIS", pretrained openWakeWord | `hey_jarvis_v0.1` at threshold 0.5 (0.8 while speaking in half-duplex). A wake only opens a listening window and never acts by itself. |
+| D2 | Non-commercial wake model accepted for private use | CC BY-NC-SA 4.0 noted in `voice/models.md`. Models live outside the repo and are never committed (checked in M6). |
+| D3 | No Piper | Not installed and not used. Piper clips are excluded from the wake floor. |
+| D4 | Repo stays private | Nothing was pushed. |
+| D5 | Separate voice daemon | `voice/`, own venv outside the repo. It talks to the backend only over loopback HTTP and never imports it (static test). |
+| D6 | Headphones plus automatic half-duplex | Echo mode in status. Raised wake threshold while speaking; barge-in by wake word or UI. |
+| D7 | Live-mic approval | **Open.** Harness prepared, not run (`voice/LIVE_EVAL.md`). |
+| D8 | Parakeet, whisper.cpp `small.en` fallback | `make_stt`: Parakeet on a dedicated worker thread, whisper.cpp if it cannot load. |
+| D9 | Kokoro `af_heart` | Kokoro int8, `say` fallback (temp file in a 0700 dir, deleted in `finally`). |
+| D10 | Approved folders | **Open.** Roots are EMPTY by default and the folder tools refuse. The plan recommends a dedicated folder outside the TCC-protected ones (e.g. `~/JARVIS-Files`); it was not created. |
+| D11 | Which Tier 3 actions | **Open.** No Tier 3 tool was built. The plan recommends "create note" and "create reminder", with confirmation by UI only until speaker verification exists. |
+| D12 | Spoken save confirmation: exact allowlisted phrases, default No, UI dialog stays | Saves only on "yes", "yes, save it", "save it" or "save the conversation" as the whole answer: within 10 s, confidence ≥ 0.5. Anything else is No. |
+| D13 | Streaming replies | `POST /chat/stream` (E1). Sentence-by-sentence TTS while the model writes. |
+| D14 | Ollama keep-alive defaults | No `keep_alive` is sent; the streaming path uses the same model, options and fallback as `POST /chat`. Client use only. Cold-start cost not measured live (Ollama was not running). |
+| D15 | No audio stored | No audio writer in the daemon (static test). Frames in RAM only. The live-eval harness keeps only counts. |
+| D16 | Backend exceptions E1–E5 | E1 `ollama_service.py` (additive streaming path). E2 one `include_router` line in `backend/main.py`. E3 cancel route in `chat_service.py` (not protected). E4 `backend/config.py` voice and agent settings. E5 README section. Full diffs: `deliverables/RUN4_exception_diffs.txt`. |
+
+### Implementation decisions and deviations (Run 4)
+1. **A cancelled streamed turn is not kept.** Plan §4.2 says it is kept as "interrupted"; the Run 4 prompt says it is not saved to the transcript. The prompt was followed (more conservative).
+2. **E2 is one self-contained line** (`app.include_router(__import__("backend.api.voice", ...).router)`), so `main.py` changes by exactly one line.
+3. **Voice is off by default** (`JARVIS_VOICE_ENABLED=false`). The per-boot token file sits next to the database (0600, no symlink) and is removed at shutdown.
+4. **Interrupting the save question is a quiet No.**
+5. **The session id is never given to the page.** The plan's "Show voice conversation" button is left for later.
+6. **In speech, the name "JARVIS" becomes "your assistant"**, because plan §4.2's "I" produced ungrammatical sentences. This also keeps the wake name out of TTS output.
+7. **Voice tests read the Phase 0 clips read-only** from `voice-scratch/audio`; no audio is copied into the repo. The wake floor uses the 108 clean, natural, non-Piper clips. Near-miss names are reported, not asserted (the plan documents that they fire).
+8. **The file demo** (`voice/demo_file_conversation.py`) uses the existing `say`-generated Phase 0 clips ("Hey Jarvis" and "What is the capital of Australia?") plus a Kokoro "Goodbye Jarvis." in RAM. The prompt's suggested "what is two plus two" is not used; this means no new audio file had to be generated.
+9. **The agent (`backend/agent/`) is a tested library, not reachable over HTTP.** Exposing it needs another include line in `main.py`, which E2 did not cover, and wiring it into `/chat` would change `/chat`. A static test checks that no other backend module imports it.
+10. **LLM routing is behind `JARVIS_AGENT_LLM_ROUTING`, off by default.** Control words always win and use the daemon's exact phrase sets (a test keeps them identical).
+11. **Document reads are capped at 200 KB and 100,000 characters.** 100,000 characters is the secret scanner's input limit; text is never redacted piecewise, because a secret could straddle a chunk boundary.
+12. **No PDF reading.** A parser would be a new backend dependency. Search still finds PDFs by name.
+13. **Approved roots are empty by default.** Roots inside `~/Desktop`, `~/Documents`, `~/Downloads`, `~/Library`, hidden folders, home, `/` and system folders are refused, so no tool can raise a macOS privacy (TCC) prompt. `~/JARVIS-Files` was not created.
+14. **`open_application` launches by bundle id** with `["/usr/bin/open", "-b", <id>]` rather than `open -a <name>`, so a name can never become a path or a flag. The real launcher was never executed: tests inject a mock, and an autouse guard fails any real launch.
+15. **No Tier 3/4 tools exist.** The confirmation rules (Tier 3: voice or UI; Tier 4: voice and UI; one-shot; 10 s; taint) are tested only with test-only tools.
+16. **The live-eval harness keeps no transcript text**, only word-error counts. Live use needs a microphone library (`sounddevice`) that Run 4 did not install or download. It is a separate, small change after D7 is approved (`voice/LIVE_EVAL.md`).
+17. **Live-model steps depend on Ollama**, which was not running at any check in Run 4. These are the M2 live TTFT test, the M3 real-LLM demo and the M6 live suite. JARVIS only ever acts as an Ollama client, so none of them could run; the report lists them as NOT RUN. The final idle gate polled once a minute from 09:02 to 10:02 (61 polls): unreachable every time.
