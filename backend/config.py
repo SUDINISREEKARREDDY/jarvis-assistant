@@ -114,6 +114,17 @@ def _check_db_path(path: str) -> None:
         raise ConfigError("JARVIS_DB_PATH must end in a simple file name ending with .db")
 
 
+_TOKEN_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}\.token$")
+
+
+def _check_token_path(path: str) -> None:
+    """String-only validation of JARVIS_VOICE_TOKEN_FILE (Run 4, E4)."""
+    if "\x00" in path or not os.path.isabs(path) or os.path.normpath(path) != path:
+        raise ConfigError("JARVIS_VOICE_TOKEN_FILE must be an absolute, normalised path")
+    if not _TOKEN_FILENAME_RE.match(os.path.basename(path)):
+        raise ConfigError("JARVIS_VOICE_TOKEN_FILE must end in a simple file name ending with .token")
+
+
 @dataclass(frozen=True)
 class Settings:
     host: str = "127.0.0.1"
@@ -138,6 +149,11 @@ class Settings:
     max_backup_bytes: int = DEFAULT_MAX_BACKUP_BYTES
     session_idle_seconds: int = 1800
     max_sessions: int = DEFAULT_MAX_SESSIONS
+    # Run 4 (exception E4): voice. Off by default. When on, a per-boot token is written (mode 0600) to
+    # voice_token_file, default <database folder>/voice.token; the voice daemon must send it.
+    voice_enabled: bool = False
+    voice_token_file: Optional[str] = None
+    voice_offline_after_s: float = 5.0
 
     def __post_init__(self) -> None:
         if not _is_loopback(self.host):
@@ -181,6 +197,19 @@ class Settings:
         if not MIN_MAX_SESSIONS <= self.max_sessions <= MAX_MAX_SESSIONS:
             raise ConfigError(f"JARVIS_MAX_SESSIONS must be between {MIN_MAX_SESSIONS} "
                               f"and {MAX_MAX_SESSIONS}")
+        if self.voice_token_file is not None:
+            _check_token_path(self.voice_token_file)
+        if not 2.0 <= self.voice_offline_after_s <= 60.0:
+            raise ConfigError("JARVIS_VOICE_OFFLINE_AFTER_S must be between 2 and 60")
+
+    @property
+    def voice_token_path(self) -> Optional[str]:
+        """Where the per-boot voice token is written (None: kept in memory only, e.g. in-memory database)."""
+        if self.voice_token_file is not None:
+            return self.voice_token_file
+        if self.db_path is not None:
+            return os.path.join(os.path.dirname(self.db_path), "voice.token")
+        return None
 
     @property
     def ollama_base_url(self) -> str:
@@ -211,4 +240,7 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         session_idle_seconds=_int(env, "JARVIS_SESSION_IDLE_SECONDS", 1800, 60, 86400),
         max_sessions=_int(env, "JARVIS_MAX_SESSIONS", DEFAULT_MAX_SESSIONS, MIN_MAX_SESSIONS,
                           MAX_MAX_SESSIONS),
+        voice_enabled=_bool(env, "JARVIS_VOICE_ENABLED", False),
+        voice_token_file=env.get("JARVIS_VOICE_TOKEN_FILE", "").strip() or None,
+        voice_offline_after_s=_float(env, "JARVIS_VOICE_OFFLINE_AFTER_S", 5.0, 2.0, 60.0),
     )

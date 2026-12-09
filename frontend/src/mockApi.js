@@ -15,7 +15,30 @@ const titleFrom = (text) => {
   return t.length > 60 ? `${t.slice(0, 60)}…` : t;
 };
 
-export function createMockApi({ delayMs = 400, now = () => Date.now() } = {}) {
+export const DEMO_VOICE_STATES = [
+  "muted", "standby", "wake_detected", "listening", "endpointing", "transcribing", "thinking", "speaking",
+  "follow_up", "awaiting_confirmation", "error",
+];
+
+function demoVoiceStatus(state) {
+  return {
+    state,
+    mic_open: state !== "muted",
+    speaking: state === "speaking",
+    echo_mode: "headphones",
+    wake_engine: "openwakeword",
+    wake_threshold: 0.5,
+    stt_engine: "parakeet",
+    tts_engine: "kokoro",
+    tts_voice: "af_heart",
+    error: state === "error" ? "ollama_unavailable" : null,
+    awaiting: state === "awaiting_confirmation" ? "save" : null,
+    seq: 1,
+  };
+}
+
+export function createMockApi({ delayMs = 400, now = () => Date.now(), voiceState = "standby" } = {}) {
+  let voice = DEMO_VOICE_STATES.includes(voiceState) ? voiceState : voiceState === "offline" ? "offline" : "standby";
   const sessions = new Map();
   const conversations = new Map();
   let nextMessageId = 1;
@@ -146,5 +169,20 @@ export function createMockApi({ delayMs = 400, now = () => Date.now() } = {}) {
       return null;
     },
   };
+  // Demo voice: a simulated daemon (?mock=1&voice=<state> picks the starting state; "offline" too).
+  api.voiceStatus = async () =>
+    voice === "offline"
+      ? { enabled: true, daemon: "offline", heartbeat_age_s: 12.0, status: null }
+      : { enabled: true, daemon: "online", heartbeat_age_s: 0.4, status: demoVoiceStatus(voice) };
+  api.voiceControl = async (action) => {
+    if (voice === "offline") fail(409, "voice_offline", "The voice daemon is not running.");
+    if (action === "stop_listening") voice = "muted";
+    else if (action === "resume") voice = voice === "muted" ? "standby" : voice;
+    else if (action === "stop_speaking") voice = ["speaking", "thinking"].includes(voice) ? "standby" : voice;
+    else if (action === "end_conversation") voice = voice === "muted" ? voice : "standby";
+    else fail(422, "invalid_request", "Invalid request.");
+    return { queued: true, action };
+  };
+  api.voiceEvents = null;
   return api;
 }

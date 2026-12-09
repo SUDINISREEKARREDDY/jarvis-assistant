@@ -13,6 +13,7 @@ export class ApiError extends Error {
 }
 
 export const NETWORK_ERROR = "network_error";
+export const VOICE_ACTIONS = ["stop_listening", "resume", "stop_speaking", "end_conversation"];
 
 async function readJson(res) {
   try {
@@ -78,5 +79,23 @@ export function createApi(fetchImpl = (...args) => fetch(...args)) {
       return call("GET", `/conversations/${encodeURIComponent(id)}/messages?${q}`);
     },
     deleteConversation: (id) => call("DELETE", `/conversations/${encodeURIComponent(id)}`),
+    // Voice (Run 4): status and four control actions; the page never handles audio or transcripts.
+    voiceStatus: () => call("GET", "/voice/status"),
+    voiceControl(action) {
+      if (!VOICE_ACTIONS.includes(action)) throw new TypeError("unknown voice action");
+      return call("POST", "/voice/control", { action });
+    },
+    voiceEvents(onStatus) {
+      if (typeof EventSource === "undefined") return null; // the caller falls back to polling
+      const es = new EventSource("/voice/events");
+      es.addEventListener("status", (e) => {
+        try {
+          onStatus(JSON.parse(e.data));
+        } catch {
+          /* ignore a malformed event */
+        }
+      });
+      return () => es.close();
+    },
   };
 }

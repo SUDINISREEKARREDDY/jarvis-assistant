@@ -1,0 +1,10 @@
+# Test-only additions to voice-env (Run 4, M3): lets voice/tests/test_daemon_backend.py run the real JARVIS
+# backend in-process (ASGI, no port) against a fake Ollama. Versions equal requirements.lock; every other
+# backend dependency (pydantic, httpx, anyio, ...) is already in voice-env at the lock's version.
+# Install:  voice-env/bin/python -m pip install --require-hashes --only-binary :all: -r voice/requirements-voice-test.txt
+fastapi==0.165.0 \
+    --hash=sha256:896f48462042bb4f162147eb8fac7e858753dc1f486765709baf105d70e4fc5b
+starlette==1.10.0 \
+    --hash=sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4
+opentelemetry-api==1.45.2 \
+    --hash=sha256:2cbd737377e710ee740d261c94e93fa0f08e6d037c18f17513cc0a2d94479a34

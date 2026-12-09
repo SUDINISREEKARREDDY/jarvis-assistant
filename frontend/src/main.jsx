@@ -11,7 +11,7 @@ const startInDemo = params.get("mock") === "1";
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <App
-      initialApi={startInDemo ? createMockApi() : createApi()}
+      initialApi={startInDemo ? createMockApi({ voiceState: params.get("voice") || "standby" }) : createApi()}
       makeDemoApi={createMockApi}
     />
   </StrictMode>,

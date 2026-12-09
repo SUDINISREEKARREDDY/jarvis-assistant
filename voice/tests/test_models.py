@@ -225,3 +225,33 @@ def test_say_fallback_speaks_and_deletes_its_temp_file(monkeypatch, tmp_path):
     pcm, sr = SayTTS("Samantha").synth("Two plus two is four.")
     assert sr == 22050 and pcm.size / sr > 0.5 and float(np.abs(pcm).max()) > 0.05
     assert made and not os.path.exists(made[0])                  # the temporary audio is gone
+
+
+@pytest.mark.models
+def test_file_conversation_pipeline_with_fake_ollama():
+    """M3: real wake → VAD → Parakeet → backend (/chat/stream, fake Ollama) → Kokoro, on files, in RAM.
+    The real-Ollama run is voice/demo_file_conversation.py (after the idle gate)."""
+    import asyncio
+    import json as _json
+
+    import httpx
+
+    from voice.demo_file_conversation import run_demo
+
+    def fake_ollama(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "qwen3:4b"}]})
+        body = b"".join((_json.dumps({"message": {"content": c}, "done": False}) + "\n").encode()
+                        for c in ("The capital of Australia ", "is Canberra."))
+        body += (_json.dumps({"done": True, "done_reason": "stop", "message": {"content": ""}}) + "\n").encode()
+        return httpx.Response(200, content=body)
+
+    r = asyncio.run(run_demo(None, ollama_transport=httpx.MockTransport(fake_ollama), quiet=True))
+    print(f"\nFILE CONVERSATION (fake LLM): heard={r['words_heard']} latencies={r['latencies']} "
+          f"states={r['states']}")
+    assert any("australia" in w.lower() for w in r["words_heard"])
+    assert any("goodbye" in w.lower() for w in r["words_heard"])
+    assert r["turns"] == 1 and r["spoken"][0] == "The capital of Australia is Canberra."
+    assert "Would you like to save this conversation?" in r["spoken"]
+    assert r["counters"]["saves_no"] == 1 and r["saved_conversations"] == 0       # silence = No
+    assert r["temp_dir_removed"] and len(r["latencies"]) == 1

@@ -221,3 +221,12 @@ button, textarea, input { font: inherit; color: inherit; }
   .thinking-dots span { opacity: 1; }
   .arc-segments, .arc-core { animation: none !important; }
 }
+
+/* Voice (Run 4): microphone state is always visible while the voice daemon is online. */
+.panel-subtitle { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 16px 0 8px; }
+.mic { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.mic-on { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+.mic-off { background: var(--muted); }
+.mic-indicator { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.voice-state { margin: 0 0 8px; }
+.voice-controls { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -7,7 +7,9 @@ import ConfirmDialog from "./components/ConfirmDialog.jsx";
 import MessageList from "./components/MessageList.jsx";
 import SaveDialog from "./components/SaveDialog.jsx";
 import SavedList from "./components/SavedList.jsx";
+import MicIndicator from "./components/MicIndicator.jsx";
 import StatusPanel from "./components/StatusPanel.jsx";
+import { useVoiceStatus } from "./voice.js";
 
 const EMPTY_LIST = { items: [], next: null, error: null };
 
@@ -46,6 +48,7 @@ function useSecondsLeft(expiresAt, active) {
 
 export default function App({ initialApi, makeDemoApi }) {
   const [api, setApi] = useState(initialApi);
+  const voice = useVoiceStatus(api);
   const [health, setHealth] = useState(null);
   const [offline, setOffline] = useState(false);
   const [session, setSession] = useState(null);
@@ -459,6 +462,7 @@ export default function App({ initialApi, makeDemoApi }) {
           J.A.R.V.I.S <span className="brand-sub">local assistant</span>
         </h1>
         {api.mode === "demo" && <span className="badge badge-warn">Demo mode</span>}
+        <MicIndicator voice={voice.voice} onControl={voice.control} busy={voice.busy} />
       </header>
 
       {offline && api.mode === "live" && (
@@ -555,6 +559,7 @@ export default function App({ initialApi, makeDemoApi }) {
           model={lastModel || health?.model}
           session={session}
           remaining={remaining}
+          voice={voice.supported ? voice : null}
         />
       </div>
 

@@ -6,7 +6,7 @@ import react from "@vitejs/plugin-react";
 // The proxy rewrites Host (changeOrigin) so the backend's Host allowlist accepts it,
 // and sends Origin: http://127.0.0.1:8001 so the OriginGuard sees a same-origin request.
 const BACKEND = "http://127.0.0.1:8001";
-const proxied = ["/chat", "/sessions", "/conversations", "/memories", "/health"];
+const proxied = ["/chat", "/sessions", "/conversations", "/memories", "/health", "/voice"];
 
 export default defineConfig({
   base: "/app/",

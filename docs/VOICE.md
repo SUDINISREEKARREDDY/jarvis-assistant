@@ -37,11 +37,62 @@ ever been opened by JARVIS.
 | `commands.py` | rule-based control phrases (stop listening, stop, end conversation, "remember…" refused); no voice "resume" |
 | `check_models.py`, `models.md` | model manifest (size + SHA-256) and checker |
 
+### 3.2 Voice conversation (M3)
+| Module | Role |
+|---|---|
+| `backend_client.py` | the daemon's only network client: the backend on a loopback port, `trust_env=False`, no redirects; the per-boot token goes only to `/voice/*`; error bodies are reduced to a validated code |
+| `daemon.py` | the conversation loop: 80 ms frames → wake → VAD/endpoint → STT → rule commands or `POST /chat/stream` → sentence-by-sentence TTS; barge-in; hard Stop; spoken save confirmation; status pushes and the command long-poll |
+| `demo_file_conversation.py` | developer demo (not imported by the daemon): one real conversation on files with the real models, the real backend in-process (temporary database, deleted) and the real Ollama |
+
+Turn flow: wake ("Hey JARVIS", 0.5) → chime → listening (6 s) → speech → 700 ms of silence ends it → Parakeet →
+filter (blank/filler/low confidence → "Sorry, I didn't catch that.") → control words by rules → otherwise
+`POST /sessions` (first utterance only) and `POST /chat/stream` → each finished sentence is made speakable and
+synthesised while the model is still writing → follow-up window (8 s, no wake word needed) → standby.
+
+Rules: wake never acts by itself; Stop (UI, voice "stop listening", or later a hotkey) closes the input, flushes the
+output and cancels the turn, and only the UI or hotkey resumes; barge-in ("Hey JARVIS" while speaking, or the UI
+"Stop speaking") stops playback at once and calls `POST /sessions/{id}/cancel`, so the interrupted reply is not
+kept; "goodbye JARVIS"/"end conversation"/"save this conversation" ends the session and asks the backend's save
+question; only "yes", "yes, save it", "save it" or "save the conversation", as the whole answer, within 10 s, with
+STT confidence ≥ 0.5, saves; silence, timeout, "no", anything else, a barge-in or Stop is No. "Remember …" is
+refused without the LLM. Errors are spoken generically ("I'm busy…", "I can't get an answer from the language
+model…") and never read raw error text.
+
+Threads: Parakeet (MLX) runs on its own worker thread, because MLX streams are per thread (found in M3 when the
+daemon moved STT off the event loop).
+
 ## 4. Running the daemon on files
-_(M1/M3)_
+- Unit and end-to-end tests (no models): `voice-env/bin/python -m pytest -p no:cacheprovider -m "not models" voice/tests`
+  — `test_daemon.py` (fake engines, scripted backend) and `test_daemon_backend.py` (the real backend in-process with a
+  fake streaming Ollama; needs `voice/requirements-voice-test.txt` in voice-env).
+- Real models on files: `voice-env/bin/python -m pytest -p no:cacheprovider -m models voice/tests`
+  (`test_file_conversation_pipeline_with_fake_ollama`: real wake/VAD/Parakeet/Kokoro, fake LLM).
+- Real LLM on files: `voice-env/bin/python -m voice.demo_file_conversation --idle-gate [--out results.json]` — needs a
+  running, idle Ollama with qwen3:4b; otherwise it exits 3 with "SKIPPED".
 
 ## 5. Endpoints
-_(M2/M3)_
+Session streaming (M2, exceptions E1 + E3; full reference in `docs/P1_API.md` §3): `POST /chat/stream` (SSE `start`,
+`delta`…, then `done` | `error` | `cancelled`; sessions only; the transcript is updated only on `done`) and
+`POST /sessions/{id}/cancel` (the in-flight streamed turn is dropped; idempotent).
+
+Voice status and control (M3, exception E2, `backend/api/voice.py`; off unless `JARVIS_VOICE_ENABLED=true`):
+| Route | Caller | Protection | Body / reply |
+|---|---|---|---|
+| `POST /voice/status` | daemon | per-boot token in `X-JARVIS-Voice-Token`; origin guard; ≤ 1 KB | fixed schema: `state`, `mic_open`, `speaking`, `echo_mode`, `wake_engine`, `wake_threshold`, `stt_engine`, `tts_engine`, `tts_voice`, `error` (code), `awaiting`, `tool_name`, `tool_tier`, `seq` — unknown fields are 422 |
+| `POST /voice/commands` | daemon | token; origin guard | `{"wait_s": 0–10}` → `{"commands": [...]}` (long-poll) |
+| `GET /voice/status` | page | read-only; no text or ids | `{"enabled", "daemon": "online"/"offline"/"disabled", "heartbeat_age_s", "status"}`; `status` is null when offline (stale state is never shown) |
+| `GET /voice/events` | page | read-only | the same as SSE, on change, re-checked every 2 s, keep-alive every 15 s |
+| `POST /voice/control` | page | origin guard (cross-site refused) | `{"action": "stop_listening" | "resume" | "stop_speaking" | "end_conversation"}`; 409 `voice_offline` / `voice_disabled`; Stop is queued first |
+
+The token is created at startup (`secrets.token_urlsafe(32)`), written atomically with mode 0600 to
+`JARVIS_VOICE_TOKEN_FILE` (default `<database folder>/voice.token`, never following a symlink), never logged, and
+removed at shutdown. The daemon reads it only if it is a regular 0600 file owned by the user. The daemon is
+"offline" after 5 s without a heartbeat (it pushes every 2 s and on every change).
+
+Web interface: a "Voice" section in the status panel (microphone state, state label, echo mode, engines, heartbeat
+age; Stop listening / Resume, Stop speaking, End conversation) and an always-visible microphone indicator with
+Stop/Resume in the top bar while the daemon is online. Demo states: `/app/?mock=1&voice=<state>` (any of the 11
+states, or `offline`).
 
 ## 6. Security properties
 ### 6.1 Voice engine (M1), each enforced by a test in `voice/tests/test_static.py` or `test_units.py`

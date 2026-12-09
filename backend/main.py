@@ -271,6 +271,7 @@ def create_app(settings: Optional[Settings] = None,
     app.include_router(conversations_router)
     app.include_router(memories_router)
     app.include_router(frontend_router)      # /app: the built web interface, if present
+    app.include_router(__import__("backend.api.voice", fromlist=["router"]).router)  # Run 4 (E2): /voice/*
     return app
 
 

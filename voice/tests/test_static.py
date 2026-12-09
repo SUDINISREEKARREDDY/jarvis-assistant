@@ -206,3 +206,22 @@ def test_subprocess_only_for_say_with_fixed_argv():
     assert users == ["tts.py"]
     src = (VOICE / "tts.py").read_text()
     assert "shell=False" in src and "input=sentence.encode" in src     # text on stdin, never argv
+
+
+def test_daemon_never_imports_the_backend():
+    """The daemon is a separate process and talks to the backend only over loopback HTTP (plan §4.1, D5)."""
+    import ast
+    for p in daemon_files():
+        for node in ast.walk(ast.parse(p.read_text())):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            assert not any(n == "backend" or n.startswith("backend.") for n in names), p.name
+
+
+def test_backend_client_sends_the_token_only_to_voice_routes():
+    src = (VOICE / "backend_client.py").read_text()
+    assert src.count("voice=True") == 2
+    assert '"/voice/status", status, voice=True' in src and '"/voice/commands", {"wait_s": wait_s}, voice=True' in src

@@ -17,6 +17,7 @@ import logging
 import math
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -71,29 +72,45 @@ def filter_transcript(text: str, confidence: Optional[float], level_dbfs: float,
 
 
 class ParakeetSTT:
+    """Parakeet TDT 0.6B v2 (MLX). MLX streams are per thread, so the model is loaded AND run on one
+    dedicated worker thread; ``transcribe`` may be called from any thread (the daemon uses a thread pool)."""
     name = "parakeet-tdt-0.6b-v2"
 
     def __init__(self, model_dir: str | Path) -> None:
+        d = Path(model_dir)
+        if not (d / "config.json").is_file() or not (d / "model.safetensors").is_file():
+            raise FileNotFoundError("Parakeet model files missing")
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-parakeet")
+        try:
+            self._worker.submit(self._load, d).result()
+        except BaseException:
+            self._worker.shutdown(wait=False)
+            raise
+
+    def _load(self, d: Path) -> None:                                # on the worker thread
         import mlx.core as mx                                       # lazy
         from parakeet_mlx import from_pretrained
         from parakeet_mlx.audio import get_logmel
 
-        d = Path(model_dir)
-        if not (d / "config.json").is_file() or not (d / "model.safetensors").is_file():
-            raise FileNotFoundError("Parakeet model files missing")
         self._mx = mx
         self._get_logmel = get_logmel
         self._m = from_pretrained(str(d))
 
     def transcribe(self, pcm16: np.ndarray) -> Transcript:
+        return self._worker.submit(self._transcribe, np.asarray(pcm16, dtype=np.int16)).result()
+
+    def _transcribe(self, pcm16: np.ndarray) -> Transcript:          # on the worker thread
         t0 = time.perf_counter()
-        x = np.asarray(pcm16, dtype=np.int16).astype(np.float32) / 32768.0
+        x = pcm16.astype(np.float32) / 32768.0
         x = np.pad(x, (0, max(0, SAMPLE_RATE - x.size)))
         mel = self._get_logmel(self._mx.array(x), self._m.preprocessor_config)
         r = self._m.generate(mel)[0]
         conf = [t.confidence for s in getattr(r, "sentences", []) for t in s.tokens]
         c = float(np.exp(np.mean(np.log(np.asarray(conf) + 1e-10)))) if conf else None
         return Transcript(r.text.strip(), c, self.name, time.perf_counter() - t0)
+
+    def close(self) -> None:
+        self._worker.shutdown(wait=True)
 
 
 class WhisperCppSTT:

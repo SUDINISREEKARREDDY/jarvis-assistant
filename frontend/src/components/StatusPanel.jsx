@@ -1,3 +1,5 @@
+import VoicePanel from "./VoicePanel.jsx";
+
 function mmss(seconds) {
   const s = Math.max(0, seconds);
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -10,7 +12,7 @@ const BACKEND_LABEL = {
   offline: "Offline",
 };
 
-export default function StatusPanel({ open, onToggle, mode, health, model, session, remaining }) {
+export default function StatusPanel({ open, onToggle, mode, health, model, session, remaining, voice = null }) {
   const sessionLabel = !session
     ? "None"
     : session.expired
@@ -66,6 +68,7 @@ export default function StatusPanel({ open, onToggle, mode, health, model, sessi
             ? "Demo mode: replies are canned and nothing is stored anywhere."
             : "Nothing is saved unless you choose Yes when you finish a chat."}
         </p>
+        {voice && <VoicePanel voice={voice.voice} onControl={voice.control} busy={voice.busy} error={voice.controlError} />}
       </div>
     </aside>
   );
