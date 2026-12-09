@@ -83,11 +83,36 @@ def test_importing_every_voice_module_loads_no_input_library():
 
 
 def test_no_microphone_library_installed_in_voice_env():
+    """The DEFAULT voice-env has no input library at all. Run 5: the Product Owner's live session may add exactly
+    the pinned ``sounddevice`` (voice/live_setup.sh, which writes ``<venv>/.jarvis-live-setup``); then that one
+    library, at the pinned version, is allowed and everything else stays forbidden. Tests still block importing
+    it (conftest), so no test can open a device even in the live environment."""
     site = Path(importlib.util.find_spec("numpy").origin).parents[1]
-    found = [p.name for lib in ("sounddevice", "_sounddevice", "pyaudio", "PyAudio", "soundcard", "pvrecorder",
+    never = [p.name for lib in ("_sounddevice", "pyaudio", "PyAudio", "soundcard", "pvrecorder",
                                 "speech_recognition", "SpeechRecognition", "torch", "soundfile")
              for p in site.glob(f"{lib}*")]
-    assert found == []
+    assert never == []
+    sd = [p.name for p in site.glob("sounddevice*")]
+    marker = Path(sys.prefix) / ".jarvis-live-setup"
+    if not marker.exists():
+        assert sd == [], "sounddevice is installed without the live-session marker"
+    else:
+        pinned = re.search(r"^sounddevice==([\w.]+)", (VOICE / "requirements-voice-live.txt").read_text(), re.M)
+        assert any(n == f"sounddevice-{pinned.group(1)}.dist-info" for n in sd), sd
+
+
+def test_live_setup_installs_only_the_pinned_file():
+    sh = (VOICE / "live_setup.sh").read_text()
+    req = (VOICE / "requirements-voice-live.txt").read_text()
+    assert '--no-cache-dir --only-binary=:all: --require-hashes -r "$REQ"' in sh
+    assert sh.count("pip install") == 1 and 'JARVIS_VOICE_ALLOW_MICROPHONE:-}" != "1"' in sh and '= "YES"' in sh
+    code = "\n".join(l for l in sh.splitlines() if not l.lstrip().startswith("#"))
+    for bad in ("sudo", "brew ", "curl", "wget", "launchctl", "tccutil", "InputStream", "rec(", "play("):
+        assert bad not in code, bad
+    pins = re.findall(r"^([a-z0-9_.-]+)==([\w.]+) \\\n    --hash=sha256:[0-9a-f]{64}$", req, re.M)
+    assert {n for n, _ in pins} == {"sounddevice", "cffi", "pycparser", "numpy"}
+    numpy_pin = re.search(r"^numpy==([\w.]+)", (VOICE / "requirements-voice.txt").read_text(), re.M).group(1)
+    assert dict(pins)["numpy"] == numpy_pin
 
 
 # ------------------------------------------------------------------ audio writers

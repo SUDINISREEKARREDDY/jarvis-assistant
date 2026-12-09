@@ -180,3 +180,53 @@ def test_a_command_with_no_speech_counts_as_all_words_wrong():
     assert r.commands == 2 and r.no_speech == 1 and r.command_errors_each == [4, 0]
     assert r.command_errors == 4 and r.command_words == 8 and len(r.stt_ms) == 1
     assert any("no speech detected" in x for x in said)
+
+
+def test_push_to_talk_captures_a_fixed_window_without_the_vad():
+    stt = FakeSTT(("open safari", 0.99))
+    ev = harness(speech(0.5) + silence(3.0) + silence(2.0), stt=stt)
+    errors, words, _ = ev.command("Open Safari", push_to_talk_s=3.0)
+    assert (errors, words) == (0, 2) and stt.lengths == [round(3.0 / 0.08) * FRAME_SAMPLES]
+    assert ev.vad.resets == 0                                            # the VAD was not used
+    ev.run_commands(["What time is it"], push_to_talk_s=2.0)
+    assert ev.results.push_to_talk is True
+
+
+def test_dry_run_results_file_holds_counts_and_timings_only(tmp_path):
+    """Dry run of the whole protocol with a fake source: the JSON written has no transcript or reference text."""
+    script = []
+    for n in TRIALS_PER_CONDITION:
+        script += [x for i in range(n) for x in (wake_frames() + silence(4.0))]
+    script += silence(5.0)
+    stt = FakeSTT()
+    for ref in COMMANDS:
+        stt.push("ZEBRA-SECRET " + ref)
+        script += speech(1.0) + silence(1.0)
+    ev = harness(script, stt=stt)
+    ev.results.setup = "speakers"
+    ev.run_wake()
+    ev.run_room(5.0 / 60.0)
+    ev.run_commands()
+    out = tmp_path / "results.json"
+    write_results(str(out), ev.results.summary())
+    text = out.read_text()
+    data = json.loads(text)
+    assert "ZEBRA" not in text.upper() and not any(ref.lower() in text.lower() for ref in COMMANDS)
+    assert data["setup"] == "speakers" and data["audio_stored"] is False and data["transcripts_stored"] is False
+    assert data["wake_hits"] == 50 and data["commands"] == 30 and len(text) < 8000
+
+    def leaves(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                yield k
+                yield from leaves(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from leaves(x)
+        else:
+            yield v
+    strings = {x for x in leaves(data) if isinstance(x, str)}
+    allowed_words = set(" ".join(live_eval.DISTANCES + live_eval.NOISE).replace(",", " ").split())
+    for x in strings:                                                    # only field names, condition labels, setup
+        assert x.replace("_", " ").replace(",", " ").split() and (
+            x in data or x == "speakers" or set(x.replace(",", " ").split()) <= allowed_words), x

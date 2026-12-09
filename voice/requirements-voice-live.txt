@@ -1,0 +1,15 @@
+# Live-session microphone library for the voice daemon (Run 5, R4). NOT installed by default.
+# Installed ONLY by voice/live_setup.sh, in the Product Owner's approved live session (D7), into voice-env:
+#   voice-env/bin/python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r voice/requirements-voice-live.txt
+# Produced without installing anything: pip install --dry-run --ignore-installed --only-binary=:all: --no-cache-dir
+#   --report <tmp> sounddevice numpy==2.4.6  (Python 3.11, macOS arm64; 2026-12-09). numpy is pinned to the same
+#   version and wheel as voice/requirements-voice.txt. sounddevice bundles PortAudio in its macOS wheel.
+
+cffi==2.1.1 \
+    --hash=sha256:398aff33cee2767e3e781d2554c54bd0dff386bb437581e0d8011fde1a942ec1
+numpy==2.4.6 \
+    --hash=sha256:4cfe66903cc32a9921a6733d96b19bb6abf310397581bbad89c228f5abaf0ee8
+pycparser==3.12 \
+    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+sounddevice==0.5.6 \
+    --hash=sha256:e3aef00ad8b1d1740eb66d9a7671eab88a4d2b8fa4ab33498d742e63b65c309c

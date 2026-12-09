@@ -1,75 +1,78 @@
-# Live microphone evaluation (plan §6 Phase 1b) — for the Product Owner
+# Live microphone evaluation (plan §6 Phase 1b): guided script for the Product Owner
 
-**Status: prepared in Run 4, never run.** No microphone has been opened by JARVIS so far. This step needs your
-explicit approval (open decision **D7**; the plan recommends "approve, no audio kept") and a macOS permission that only
-you can grant. Nothing here happens automatically.
+**Status: prepared in Runs 4–5, never run.** JARVIS has never opened a microphone. D7 approves the evaluation in
+principle, but the engineer may not install the microphone library, open a device or trigger the macOS prompt:
+you run every step below yourself, at the Mac. Plan about 90 minutes (60 of them are the unattended false-wake part).
 
-## What it measures, and what it keeps
-| Part | What you do | Measured online |
-|---|---|---|
-| 1. Wake word | say "Hey JARVIS" 50 times: 3 distances × 3 noise levels (5–6 tries each) | detections per condition and overall |
-| 2. False wakes | let ordinary room sound play for 60 minutes (TV, talk, music) **without** saying the wake phrase | false wakes per hour (target ≤ 1/h) |
-| 3. Speech-to-text | read 30 fixed commands shown on screen | word error rate, STT time per command |
+What it keeps: **numbers only.** Frames stay in memory and are discarded after each trial. No audio file, no clip
+folder, no transcript (you see only "word errors: 1/6  STT 240 ms"). The optional results file is a small JSON of
+counts and timings (owner-only permissions, never overwrites). The harness opens no network connection and does not
+talk to the JARVIS backend or Ollama. Code: `voice/live_eval.py`; a dry run with a fake source is tested
+(`voice/tests/test_live_eval.py`), the microphone part (`main()`) has never run.
 
-- **No audio is stored.** Frames live in memory only and are discarded after each trial. No recording, no clip folder.
-- **No transcript text is kept or shown.** For each command you see only "word errors: 1/6 STT 240 ms".
-- The only output is a table of numbers on screen and, if you ask for it, a new JSON file of the same numbers
-  (created with owner-only permissions; it refuses to overwrite an existing file).
-- The harness does not talk to the JARVIS backend or Ollama, and opens no network connection.
-- Code: `voice/live_eval.py` (tested in `voice/tests/test_live_eval.py` with recorded/synthetic sources; the microphone
-  part, `main()`, has never been executed).
+## Step 0: prepare (5 min)
+1. Close apps that use the microphone (calls, dictation, voice memos).
+2. Choose the setup and note it, because it changes the false-wake number:
+   - **Headphones** (recommended, D6): the room part hears only the room.
+   - **Speakers**: allowed; TV/music from the Mac's own speakers is a harder test. Use `--setup speakers`.
+3. Open **Terminal.app** (macOS grants the permission to the app you run it from).
 
-## Before you start (one time)
-1. **Decide D7.** Approving means: the microphone may be opened for this evaluation; no audio is kept.
-2. **Microphone library.** The voice environment deliberately contains no microphone library (a Run 4 test checks
-   this). Live use needs `sounddevice` (PortAudio binding) installed into
-   `~/Desktop/JARVIS-Development/voice-env/` as a binary wheel, pinned with its SHA-256 like every other voice package.
-   This is a small, separate engineering change after your approval: it adds the pin to a new
-   `voice/requirements-voice-live.txt` and updates the check `test_no_microphone_library_installed_in_voice_env` to
-   allow exactly that package. Run 4 did not install or download it.
-3. **Headphones** on (decision D6) if you also want to try a conversation afterwards; the evaluation itself plays
-   no sound.
-4. Close apps that use the microphone (calls, dictation).
-
-## Run it
-In **Terminal.app** (the permission is granted to the app you run it from):
+## Step 1: install the microphone library (2 min, once)
 ```bash
 cd ~/Desktop/JARVIS-Development/jarvis-mvp
-JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh --live-eval \
+JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/live_setup.sh
+```
+- It asks you to type `YES`, then installs exactly `voice/requirements-voice-live.txt` into voice-env:
+  `sounddevice` 0.5.6 (with PortAudio inside its wheel), `cffi`, `pycparser`, binary wheels, SHA-256 pinned, no cache.
+  `numpy` is the version already installed.
+- It then lists the default input device (listing does **not** open it, so there's no prompt yet) and runs the voice tests.
+  Tests never open a device: microphone libraries stay blocked inside tests.
+- No sudo, no Homebrew, nothing outside voice-env.
+
+## Step 2: turn the permission on (1 min)
+Nothing to click yet. The first time the harness opens the microphone (Step 3), macOS asks
+**"Terminal" would like to access the microphone** → click **Allow**. If you click Don't Allow, the harness only
+hears silence: fix it in **System Settings → Privacy & Security → Microphone → Terminal**.
+While the microphone is open, the **orange dot** shows in the menu bar.
+
+## Step 3: run (≈ 80 min)
+```bash
+JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh --live-eval --setup headphones \
     --out ~/Desktop/JARVIS-Development/deliverables/LIVE_EVAL_RESULTS.json
 ```
-- Without `JARVIS_VOICE_ALLOW_MICROPHONE=1` it refuses and exits. With it, it still asks you to type `YES` before
-  the microphone opens.
-- Options: `--skip-wake`, `--skip-room`, `--skip-commands`, `--room-minutes N` (1–240; default 60).
+It asks for `YES` again, loads the models, then opens the microphone. Ctrl-C at any point closes the microphone
+and still prints the partial results.
 
-## The macOS Microphone permission
-- The first time the microphone opens, macOS shows **"Terminal" would like to access the microphone**. Click
-  **Allow**. (If you click Don't Allow, the harness gets silence; fix it in the settings below.)
-- While the microphone is open, macOS shows the **orange microphone dot** in the menu bar (and Control Centre names
-  Terminal). It disappears when the harness ends or you press **Ctrl-C** (the microphone is closed in a `finally`
-  block, and partial results are still printed).
-- Check or change it later: **System Settings → Privacy & Security → Microphone → Terminal**.
+1. **Wake word (≈ 10 min, 50 trials).** Nine conditions: distance arm's length (~0.5 m) / across the desk (~1.5 m)
+   / across the room (~3 m) × noise quiet / music or TV low / music or TV at conversation volume. Each trial: press
+   Enter, say "Hey JARVIS" once at a normal voice (4-second window).
+2. **False wakes (60 min).** Press Enter, then leave ordinary sound in the room (TV, a call, conversation, music).
+   Do **not** say the wake phrase. Shorter: `--room-minutes 20` (1–240).
+3. **Commands (≈ 5 min, 30 sentences).** Press Enter, read the sentence shown. The voice-activity detector ends it
+   after 0.7 s of silence (10 s max).
+   - **Push-to-talk fallback:** if utterances get cut off or never end (noisy room), rerun only this part with a
+     fixed window: `... --live-eval --skip-wake --skip-room --push-to-talk 5 --out <new file>`. Each command is then
+     the 5 seconds after Enter, without the VAD; the result records `"push_to_talk": true`.
 
-## How to revoke the permission afterwards
-- **System Settings → Privacy & Security → Microphone → switch Terminal off.** (Recommended after the evaluation,
-  until the daemon is approved for daily use.)
-- Or, from Terminal: `tccutil reset Microphone com.apple.Terminal` (forgets the decision; macOS asks again next time).
-- Optional: remove the microphone library again:
-  `~/Desktop/JARVIS-Development/voice-env/bin/python -m pip uninstall sounddevice`.
+Other options: `--skip-wake`, `--skip-room`, `--skip-commands`.
 
-## The protocol in detail
-1. **Wake word (≈ 10 minutes).** Nine conditions: distances "arm's length (~0.5 m)", "across the desk (~1.5 m)",
-   "across the room (~3 m)" × noise "quiet room", "music or TV at low volume", "music or TV at conversation volume".
-   For each trial press Enter, then say "Hey JARVIS" once at a normal voice; each trial is a 4-second window.
-2. **False wakes (60 minutes by default).** Press Enter, then leave ordinary sound in the room: TV, a video call,
-   conversation, music. Do not say the wake phrase. Wake events are counted with a 2-second refractory period.
-3. **Commands (≈ 5 minutes).** For each of the 30 sentences press Enter and read it aloud; the voice-activity detector
-   ends the utterance after 0.7 s of silence (10 s maximum). Word errors are counted against the shown sentence.
+## Step 4: results
+- The table prints on screen; the JSON has the same numbers plus `setup`, `push_to_talk`,
+  `"audio_stored": false, "transcripts_stored": false`.
+- Targets from the plan: **false wakes ≤ 1 per hour** in your room (you may choose another); wake hit rate per
+  condition and STT word error rate decide whether a custom wake model (Phase 6) is needed.
+- Give the JSON (or the table) to the engineer: it goes into `deliverables/VOICE_BENCHMARKS.md` as MEASURED (live),
+  next to the synthetic Phase 0 numbers.
 
-## After the run
-- Send the JSON (numbers only) or the printed table to the engineer; it goes into `deliverables/VOICE_BENCHMARKS.md`
-  as **MEASURED (live)**, next to the synthetic Phase 0 numbers.
-- Acceptance targets from the plan: false wakes ≤ 1 per hour in your room (you may set a different target); wake and
-  STT numbers decide whether a custom wake model (Phase 6) is needed.
-- Revoke the permission (above) unless you are moving straight on to approved daily use.
-- Nothing to clean up: no audio or transcripts were written.
+## Step 5: permission off, then verify (3 min)
+1. **System Settings → Privacy & Security → Microphone → switch Terminal off** (keep it off until daily use is
+   approved). Alternative: `tccutil reset Microphone com.apple.Terminal` (macOS asks again next time).
+2. Verify: the menu bar shows no orange dot; `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/live_setup.sh --check` still
+   passes but a new `--live-eval` would get silence (or a new prompt after `tccutil reset`).
+3. Optional, back to the default environment: `voice/live_setup.sh --remove` (uninstalls sounddevice, cffi,
+   pycparser). The voice static test then again requires that no microphone library is installed.
+4. Nothing else to clean up: no audio or transcripts were written. Only the JSON you asked for exists.
+
+## Not covered here
+The always-on daemon (`voice/run_voice.sh` with no option) still refuses to start live: the live loop with
+`MicSource` and a speaker output are not wired yet and need their own approved step after these results.

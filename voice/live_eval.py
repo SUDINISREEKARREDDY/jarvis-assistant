@@ -8,7 +8,9 @@ Protocol (plan §6 Phase 1b):
 1. Wake: 50 spoken "Hey JARVIS" across 3 distances × 3 noise levels; each trial is a 4 s window.
 2. False accepts: ordinary room audio (TV, conversation) for 60 minutes by default; wake events are counted with
    a 2 s refractory period.
-3. Speech-to-text: 30 fixed commands read aloud; endpointed by the VAD; word error rate computed online.
+3. Speech-to-text: 30 fixed commands read aloud; endpointed by the VAD (or, with ``--push-to-talk N``, a fixed
+   N-second window after Enter); word error rate computed online.
+The operator states the setup (``--setup headphones|speakers``); it is recorded with the results.
 
 Everything is computed ONLINE from frames held in RAM: no audio is written, and no transcript text is kept or
 printed — only counts (hits, events, word errors, timings) go to the screen and to the optional ``--out`` JSON.
@@ -105,6 +107,8 @@ class Results:
     command_errors_each: List[int] = field(default_factory=list)
     no_speech: int = 0
     stt_ms: List[float] = field(default_factory=list)
+    setup: str = "headphones"              # headphones | speakers (as stated by the operator; nothing is played)
+    push_to_talk: bool = False
 
     def summary(self) -> Dict[str, object]:
         out: Dict[str, object] = asdict(self)
@@ -168,8 +172,13 @@ class LiveEval:
                 self.wake.reset()
         return events, frames * FRAME_SAMPLES / SAMPLE_RATE
 
-    def command(self, reference: str, max_s: float = COMMAND_MAX_S) -> Optional[Tuple[int, int, float]]:
-        """Endpoint one utterance, transcribe it in RAM, return (word errors, reference words, STT ms)."""
+    def command(self, reference: str, max_s: float = COMMAND_MAX_S, *,
+                push_to_talk_s: Optional[float] = None) -> Optional[Tuple[int, int, float]]:
+        """Endpoint one utterance, transcribe it in RAM, return (word errors, reference words, STT ms).
+        Push-to-talk fallback: capture a fixed window right after Enter, without waiting for the VAD."""
+        if push_to_talk_s is not None:
+            captured = [f for f in (self._read() for _ in range(self._frames_for(push_to_talk_s))) if f is not None]
+            return self._score(reference, captured)
         self.vad.reset()
         self.endpointer.reset()
         captured: List[np.ndarray] = []
@@ -189,6 +198,9 @@ class LiveEval:
                     ended = True
             if ended:
                 break
+        return self._score(reference, captured)
+
+    def _score(self, reference: str, captured: List[np.ndarray]) -> Optional[Tuple[int, int, float]]:
         if not captured:
             return None
         pcm = np.concatenate(captured)
@@ -226,11 +238,12 @@ class LiveEval:
         self.results.room_seconds += seconds
         self.say(f"    false wakes: {events} in {seconds / 60:.1f} min")
 
-    def run_commands(self, commands: Sequence[str] = COMMANDS) -> None:
+    def run_commands(self, commands: Sequence[str] = COMMANDS, *, push_to_talk_s: Optional[float] = None) -> None:
         r = self.results
+        r.push_to_talk = push_to_talk_s is not None
         for i, ref in enumerate(commands, 1):
             self.ask(f"\nCommand {i}/{len(commands)}: press Enter, then read aloud:\n    {ref}")
-            out = self.command(ref)
+            out = self.command(ref, push_to_talk_s=push_to_talk_s)
             r.commands += 1
             if out is None:
                 r.no_speech += 1
@@ -262,9 +275,15 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--skip-commands", action="store_true")
     p.add_argument("--room-minutes", type=float, default=60.0)
     p.add_argument("--out", help="write the metrics (numbers only) to this new JSON file")
+    p.add_argument("--setup", choices=["headphones", "speakers"], default="headphones",
+                   help="what the room setup is (recorded in the results; the harness plays no audio)")
+    p.add_argument("--push-to-talk", type=float, metavar="SECONDS", default=None,
+                   help="fallback for the commands part: capture a fixed window after Enter instead of the VAD")
     a = p.parse_args(argv)
     if not 1.0 <= a.room_minutes <= 240.0:
         p.error("--room-minutes must be between 1 and 240")
+    if a.push_to_talk is not None and not 2.0 <= a.push_to_talk <= 15.0:
+        p.error("--push-to-talk must be between 2 and 15 seconds")
     return a
 
 
@@ -292,16 +311,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:                  # pragma
     wake = OpenWakeWordDetector(cfg.models / "oww")
     vad = SileroVAD(cfg.models / "vad" / "silero_vad.onnx")
     stt = make_stt(cfg)
+    ev = LiveEval(mic, wake, vad, stt, wake_threshold=cfg.wake_threshold, vad_threshold=cfg.vad_threshold,
+                  endpoint_silence_ms=cfg.endpoint_silence_ms)
+    ev.results.setup = args.setup
     mic.open()
     try:
-        ev = LiveEval(mic, wake, vad, stt, wake_threshold=cfg.wake_threshold, vad_threshold=cfg.vad_threshold,
-                      endpoint_silence_ms=cfg.endpoint_silence_ms)
         if not args.skip_wake:
             ev.run_wake()
         if not args.skip_room:
             ev.run_room(args.room_minutes)
         if not args.skip_commands:
-            ev.run_commands()
+            ev.run_commands(push_to_talk_s=args.push_to_talk)
     except KeyboardInterrupt:
         print("\nStopped by the operator; partial results follow.")
     finally:
