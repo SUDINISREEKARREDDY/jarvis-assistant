@@ -113,12 +113,23 @@ class FakeClient:
         self.decide_reply: Dict[str, Any] = {"saved": True}
         self.errors: Dict[str, BackendError] = {}
         self.turns = 0
+        # Run 5: /voice/agent. Replies default to {"kind": "chat"}; calls are kept apart from ``calls`` so the
+        # session-flow assertions of the Run 4 tests stay exactly as they were.
+        self.agent_replies: Deque[Any] = deque()
+        self.agent_calls: List[str] = []
 
     def reply(self, *deltas: str) -> None:
         self.replies.append(list(deltas))
 
     def fail_next_chat(self, status: int, code: str) -> None:
         self.replies.append(BackendError(status, code))
+
+    async def agent(self, text: str) -> Dict[str, Any]:
+        self.agent_calls.append(text)
+        item = self.agent_replies.popleft() if self.agent_replies else {"kind": "chat"}
+        if isinstance(item, BackendError):
+            raise item
+        return item
 
     async def create_session(self) -> str:
         self.sessions += 1

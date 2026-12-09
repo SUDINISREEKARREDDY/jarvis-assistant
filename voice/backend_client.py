@@ -137,6 +137,24 @@ class BackendClient:
     async def push_status(self, status: Dict[str, Any]) -> None:
         await self._post("/voice/status", status, voice=True, timeout=5.0)
 
+    async def agent(self, text: str) -> Dict[str, Any]:
+        """Route one transcript through the backend agent (``POST /voice/agent``). Returns a validated reply:
+        {"kind": "control", "name"} | {"kind": "tool", "speech", "code"} | {"kind": "confirm", "prompt"} |
+        {"kind": "chat"}. Anything malformed raises BackendError("bad_response")."""
+        if not self._token:
+            raise BackendError(0, "no_token")
+        data = await self._post("/voice/agent", {"text": text}, voice=True, timeout=10.0)
+        kind = data.get("kind")
+        if kind == "chat":
+            return {"kind": "chat"}
+        if kind == "control" and isinstance(data.get("name"), str) and len(data["name"]) <= 40:
+            return {"kind": "control", "name": data["name"]}
+        if kind == "tool" and isinstance(data.get("speech"), str) and isinstance(data.get("code"), str):
+            return {"kind": "tool", "speech": data["speech"][:600], "code": data["code"][:40]}
+        if kind == "confirm" and isinstance(data.get("prompt"), str):
+            return {"kind": "confirm", "prompt": data["prompt"][:300]}
+        raise BackendError(200, "bad_response")
+
     async def commands(self, wait_s: float = 10.0) -> List[str]:
         data = await self._post("/voice/commands", {"wait_s": wait_s}, voice=True, timeout=wait_s + 5.0)
         out = data.get("commands")

@@ -223,5 +223,10 @@ def test_daemon_never_imports_the_backend():
 
 def test_backend_client_sends_the_token_only_to_voice_routes():
     src = (VOICE / "backend_client.py").read_text()
-    assert src.count("voice=True") == 2
+    # Run 5 adds the third token route, /voice/agent. Every token-sending call must target a /voice/ route.
+    assert src.count("voice=True") == 3
     assert '"/voice/status", status, voice=True' in src and '"/voice/commands", {"wait_s": wait_s}, voice=True' in src
+    assert '"/voice/agent", {"text": text}, voice=True' in src
+    for line in src.splitlines():
+        if "voice=True" in line:
+            assert '"/voice/' in line, line

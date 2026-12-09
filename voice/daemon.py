@@ -46,6 +46,7 @@ SPOKEN = {
     "not_saved": "Okay, I didn't save it.",
     "save_failed": "I couldn't save it. Nothing was saved.",
 }
+AGENT_CONFIRM_REFUSED = "I can't do that by voice yet."
 _BUSY = {"session_busy", "busy", "conversation_busy", "too_many_sessions", "voice_busy"}
 _MODEL = {"ollama_unavailable", "ollama_timeout", "ollama_error", "ollama_bad_response", "model_not_found",
           "context_overflow"}
@@ -84,7 +85,7 @@ class VoiceDaemon:
         self._speech_end_at: Optional[float] = None
         self.latencies: List[Dict[str, float]] = []     # end of speech → first audio, per reply (seconds)
         self.counters: Dict[str, int] = {"turns": 0, "barge_ins": 0, "saves_yes": 0, "saves_no": 0,
-                                         "not_caught": 0, "errors": 0, "cancels": 0}
+                                         "not_caught": 0, "errors": 0, "cancels": 0, "tools": 0}
         self._running = False
 
     # ------------------------------------------------------------------ status
@@ -281,7 +282,35 @@ class VoiceDaemon:
         elif cmd == Command.REMEMBER_REFUSED:
             self._start_turn(self._fixed_reply(REMEMBER_REPLY))
         else:
-            self._start_turn(self._chat_turn(words))
+            self._start_turn(self._agent_or_chat(words))
+
+    async def _agent_or_chat(self, words: str) -> None:
+        """Run 5: ask the backend agent first. A tool result is spoken (its speech is generic on failure, never
+        raw error text) and creates no conversation; "chat", or any agent error, continues as a streamed chat
+        turn exactly as before."""
+        try:
+            res = await self.client.agent(words)
+        except BackendError as e:
+            log.info("agent unavailable code=%s; chat", e.code)
+            res = {"kind": "chat"}
+        kind = res["kind"]
+        if kind == "tool":
+            self.counters["tools"] += 1
+            await self._fixed_reply(res["speech"])
+        elif kind == "confirm":                   # reserved for Tier 3; never acted on by voice in this build
+            await self._fixed_reply(AGENT_CONFIRM_REFUSED)
+        elif kind == "control":
+            name = res["name"]
+            if name == "stop_listening":
+                await self.apply(self.sm.stop("voice"))
+            elif name == "stop_speaking":
+                await self.apply(self.sm.barge_in("voice"))
+            elif name == "end_conversation":
+                await self._end_flow()
+            else:                                 # remember_refused and anything unknown: refuse, never act
+                await self._fixed_reply(REMEMBER_REPLY)
+        else:
+            await self._chat_turn(words)
 
     def _start_turn(self, coro: Awaitable[None]) -> None:
         self._turn = asyncio.ensure_future(coro)

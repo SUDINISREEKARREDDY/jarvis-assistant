@@ -10,6 +10,11 @@ The backend never captures audio. The separate voice daemon (``voice/``) is a cl
 * ``GET /voice/events``    page: the same as Server-Sent Events, sent on change plus a 15 s keep-alive.
 * ``POST /voice/control``  page → backend: stop_listening | resume | stop_speaking | end_conversation.
   Origin-guarded like every state-changing route (cross-site pages are refused).
+* ``POST /voice/agent``    daemon → backend (Run 5): one transcript (≤ 1000 characters, no ids) through the
+  rules-first router and the agent (``backend/agent``). Reply: ``{"kind": "control", "name"}``,
+  ``{"kind": "tool", "speech", "code"}``, ``{"kind": "confirm", "prompt"}`` (reserved for Tier 3, unused) or
+  ``{"kind": "chat"}`` (the daemon then streams an ordinary chat turn). Token-protected like the other daemon
+  routes. The text is never logged; the audit log keeps only tool names, codes and argument digests.
 
 Voice is off unless ``JARVIS_VOICE_ENABLED=true``; then daemon routes are refused with 403 ``voice_disabled``.
 No transcript, session id or audio ever passes through these routes or their logs.
@@ -31,6 +36,10 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from backend.agent.audit import AuditUnavailable
+from backend.agent.config import AgentConfigError
+from backend.agent.factory import build_agent
+from backend.agent.registry import ToolContext
 from backend.errors import APIError
 
 log = logging.getLogger("jarvis.voice")
@@ -38,6 +47,8 @@ security_log = logging.getLogger("jarvis.security")
 
 TOKEN_HEADER = "x-jarvis-voice-token"
 MAX_STATUS_BYTES = 1024
+MAX_AGENT_TEXT = 1000
+MAX_AGENT_BYTES = 4096
 MAX_COMMAND_WAIT_S = 10.0
 KEEPALIVE_S = 15.0
 MAX_PENDING_COMMANDS = 8
@@ -70,6 +81,12 @@ class VoiceStatusIn(BaseModel):
 class ControlIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     action: ControlAction
+
+
+class AgentIn(BaseModel):
+    """One transcript for the agent. Text only: no session id, no audio, no other fields."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    text: str = Field(min_length=1, max_length=MAX_AGENT_TEXT)
 
 
 class CommandsIn(BaseModel):
@@ -173,6 +190,16 @@ async def voice_lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = app.state.settings
     hub = VoiceHub(enabled=settings.voice_enabled, offline_after_s=settings.voice_offline_after_s)
     app.state.voice = hub
+    app.state.voice_agent = None
+    if hub.enabled:
+        # Tests may inject {"launcher", "home", "clock"}; production never sets agent_overrides, so the real
+        # launcher is used (and only ever for an allowlisted app).
+        overrides = getattr(app.state, "agent_overrides", None) or {}
+        try:
+            app.state.voice_agent = build_agent(settings, **overrides)
+            log.info("voice agent ready tools=%d", len(app.state.voice_agent.registry.enabled))
+        except (AgentConfigError, AuditUnavailable, OSError) as e:
+            log.error("voice agent unavailable type=%s; /voice/agent refused", type(e).__name__)
     path = settings.voice_token_path if hub.enabled else None
     if path is not None:
         try:
@@ -271,6 +298,32 @@ async def take_commands(request: Request) -> Dict[str, List[str]]:
     hub.commands.clear()
     hub.last_seen = hub.clock()
     return {"commands": out}
+
+
+@router.post("/voice/agent")
+async def agent(request: Request) -> Dict[str, Any]:
+    hub = _check_daemon(request)
+    text = _validate(AgentIn, await _small_json(request, MAX_AGENT_BYTES)).text
+    orch = getattr(request.app.state, "voice_agent", None)
+    if orch is None:
+        raise _err(503, "agent_unavailable", "The agent is unavailable (see the server log).")
+    hub.last_seen = hub.clock()
+
+    async def status() -> Dict[str, Any]:
+        report = await request.app.state.ollama.health()
+        return {"model": report.get("status"), "voice": "online" if hub.online() else "offline"}
+
+    ctx = ToolContext(request_id=getattr(request.state, "request_id", "-"),
+                      extra={"status": status, "specs": orch.registry.specs()})
+    reply = await orch.handle(text, ctx)
+    log.info("voice agent kind=%s code=%s", reply.kind, reply.code)
+    if reply.kind == "control":
+        return {"kind": "control", "name": reply.command}
+    if reply.kind == "chat":
+        return {"kind": "chat"}
+    if reply.kind == "confirm":                    # reserved: no Tier 3 tool exists; the pending step is dropped
+        return {"kind": "confirm", "prompt": reply.speech}
+    return {"kind": "tool", "speech": reply.speech or "Sorry, I couldn't do that.", "code": reply.code}
 
 
 # ------------------------------------------------------------------ page routes

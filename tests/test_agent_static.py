@@ -1,6 +1,7 @@
 """Run 4 M5 static checks over every Python source under backend/ and voice/ (tests excluded):
 no shell execution, no AppleScript, no TCC-requiring macOS API, process launches only at three reviewed places
-with fixed argv lists, and no tool above Tier 2 registered by the product code."""
+with fixed argv lists, no tool above Tier 2 registered by the product code, and the agent reachable only
+through the token-protected daemon route /voice/agent (Run 5)."""
 from __future__ import annotations
 
 import ast
@@ -107,13 +108,22 @@ def test_product_code_registers_no_tool_above_tier_2():
                                        "open_application", "search_approved_folder", "read_approved_document"}
 
 
-def test_agent_is_not_reachable_over_http():
+def test_agent_is_reachable_only_through_the_daemon_route():
+    """Run 5 (R2): the agent is exposed by exactly one route, the token-protected daemon route /voice/agent inside
+    the existing voice router (no main.py change). No other backend module imports the agent."""
     from backend.main import app
-    paths = {getattr(r, "path", "") for r in app.routes}
-    for route in getattr(app, "routes", []):
-        for sub in getattr(getattr(route, "router", None), "routes", []) or []:
-            paths.add(getattr(sub, "path", ""))
-    assert not any("agent" in p or "tool" in p for p in paths), paths
-    for p in SOURCES:
-        if rel(p).startswith("backend/") and not rel(p).startswith("backend/agent/"):
-            assert "backend.agent" not in p.read_text(), rel(p)
+
+    def walk(routes):
+        for r in routes:
+            if getattr(r, "path", None):
+                yield r.path
+            inner = getattr(r, "original_router", None) or getattr(r, "router", None)
+            if inner is not None and inner is not r:
+                yield from walk(getattr(inner, "routes", []))
+    paths = set(walk(app.routes))
+    # The walk must really see the included routers (Run 4's version did not: it passed vacuously).
+    assert {"/chat", "/chat/stream", "/sessions/{session_id}/cancel", "/voice/status", "/voice/control"} <= paths
+    assert {p for p in paths if "agent" in p or "tool" in p} == {"/voice/agent"}, paths
+    importers = {rel(p) for p in SOURCES if rel(p).startswith("backend/") and not rel(p).startswith("backend/agent/")
+                 and "backend.agent" in p.read_text()}
+    assert importers == {"backend/api/voice.py"}, importers
