@@ -17,6 +17,19 @@ Consent is enforced here, in the backend:
 A turn (and a save) runs as its own task that owns the session's turn lock and
 the chat slot, so a client disconnect never interrupts it halfway.
 
+Run 4 (exceptions E1 + E3, approved 2026-12-09):
+* ``POST /chat/stream`` (sessions only) streams a turn as Server-Sent Events: ``start``, ``delta``…,
+  then exactly one of ``done`` (the same body as ``POST /chat`` with a session), ``error`` (the P0
+  error shape plus ``status``) or ``cancelled``. All checks run before the stream starts, with the same
+  limits, error codes and shapes as ``/chat``. The transcript is updated ONLY when the turn completes,
+  with the same redaction. A client disconnect does not interrupt the turn (the P1 rule): it completes
+  and is added to the transcript.
+* ``POST /sessions/{id}/cancel`` cancels a streaming turn in flight: the Ollama request is closed, the
+  turn is NOT added to the transcript, the locks and the chat slot are released before the response, and
+  a later turn works. Idempotent: with no turn in flight it returns ``cancelled: false``. A non-streaming
+  ``/chat`` turn or a save in progress is not cancellable (409 ``session_busy``), so ``/chat`` behaves
+  exactly as before.
+
 Deviation from the contract (§3.2), forced by P0: ``POST /chat`` without
 ``session_id`` must answer with exactly P0's three fields (P0's protected
 ``test_errors::test_missing_primary_falls_back`` compares the whole body), so
@@ -26,20 +39,25 @@ start with ``POST /sessions``.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
+import sqlite3
 import uuid
-from typing import Any, Dict, List, Optional
+from dataclasses import dataclass, field
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from fastapi import APIRouter, Path, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from backend.context import IncompleteConversation, plan_first, turns_from_rows
-from backend.errors import APIError, api_error
+from backend.errors import CATALOGUE, APIError, api_error
 from backend.limits import AUTO_TITLE_CHARS, SESSION_ID_RE
+from backend.ollama_service import ChatResult, OllamaError
 from backend.secret_scanner import redact
 from backend.sessions import ENDED, SAVE_QUESTION, Session
+from backend.storage.database import StorageUnavailable
 from backend.storage.repositories import (ConversationChanged, SavedTurn, load_memories,
                                           load_resume_context, save_session)
 from backend.validation import clean_text
@@ -80,6 +98,19 @@ class ChatResponse(BaseModel):
     finish_reason: str
     redacted: bool
     context: ChatContext
+
+
+class StreamChatRequest(BaseModel):
+    """``POST /chat/stream``: sessions only (``session_id`` is required)."""
+    model_config = ConfigDict(extra="forbid")
+
+    message: str
+    session_id: str = Field(pattern=ID_PATTERN)
+
+    @field_validator("message")
+    @classmethod
+    def _check_message(cls, value: str) -> str:
+        return clean_text(value, field="message")
 
 
 class SessionCreate(BaseModel):
@@ -215,6 +246,168 @@ async def _run_turn(request: Request, session: Optional[Session], message: str) 
         st.chat_slots.release()                  # released by the task, never by the handler
         if session is not None:
             st.session_locks.release(session.id, "turn")
+
+
+# ------------------------------------------------------------------ POST /chat/stream (E1)
+CANCEL_WAIT_SECONDS = 10.0
+SSE_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
+
+
+@dataclass(eq=False)
+class _StreamTurn:
+    """A streaming turn in flight: its task, its event queue and whether a cancel was requested."""
+    queue: "asyncio.Queue[tuple]" = field(default_factory=asyncio.Queue)
+    task: Optional[asyncio.Task] = None
+    cancel_requested: bool = False
+
+    def put(self, event: str, data: Dict[str, Any]) -> None:
+        self.queue.put_nowait((event, data))        # never waits: bounded by the reply cap
+
+
+def _stream_turns(st) -> Dict[str, _StreamTurn]:
+    if not hasattr(st, "stream_turns"):
+        st.stream_turns = {}
+    return st.stream_turns
+
+
+def _sse(event: str, data: Dict[str, Any]) -> bytes:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n\n".encode()
+
+
+async def _sse_events(handle: _StreamTurn) -> AsyncIterator[bytes]:
+    while True:
+        event, data = await handle.queue.get()
+        yield _sse(event, data)
+        if event in ("done", "error", "cancelled"):
+            return
+
+
+@router.post("/chat/stream")
+async def chat_stream(body: StreamChatRequest, request: Request) -> StreamingResponse:
+    """A session turn streamed as Server-Sent Events. Every check happens before the stream starts and
+    fails with the same status, code and body as ``POST /chat``."""
+    st = request.app.state
+    settings = st.settings
+    if len(body.message) > settings.max_message_chars:
+        raise APIError(422, "message_too_long",
+                       f"Message is too long (maximum {settings.max_message_chars} characters).")
+    slots: asyncio.Semaphore = st.chat_slots
+    session = st.sessions.get(body.session_id)                     # 404
+    st.sessions.check_can_chat(session)                            # 409 ended / full
+    if not st.session_locks.try_acquire(session.id, "turn"):       # never waits
+        raise api_error("session_busy")
+    if slots.locked():
+        st.session_locks.release(session.id, "turn")
+        raise api_error("busy")
+    await slots.acquire()            # not locked and no await since the check: does not suspend
+    handle = _StreamTurn()
+    try:
+        handle.task = st.runner.start(_run_stream_turn(request, session, body.message, handle),
+                                      name="jarvis-stream-turn")
+    except BaseException:
+        slots.release()
+        st.session_locks.release(session.id, "turn")
+        raise
+    _stream_turns(st)[session.id] = handle
+    return StreamingResponse(_sse_events(handle), media_type="text/event-stream", headers=SSE_HEADERS)
+
+
+def _error_event(request: Request, status: int, code: str, detail: str) -> Dict[str, Any]:
+    rid = request.scope.get("state", {}).get("request_id", "-")
+    return {"detail": detail, "code": code, "request_id": rid, "status": status}
+
+
+async def _run_stream_turn(request: Request, session: Session, message: str,
+                           handle: _StreamTurn) -> Optional[Dict[str, Any]]:
+    st = request.app.state
+    registry = _stream_turns(st)
+    try:
+        started = st.clock()
+        st.sessions.touch(session)
+        available = session.messages_available()
+        history = session.history_newest_first()
+        memories = await st.db.run(load_memories)                 # read only, never written here
+        plan = plan_first(memories, history, message)
+        handle.put("start", {"session_id": session.id, "turn": session.total_turns + 1})
+        result: Optional[ChatResult] = None
+        deltas = 0
+        async with contextlib.aclosing(st.ollama.chat_stream(plan)) as stream:
+            async for item in stream:
+                if isinstance(item, ChatResult):
+                    result = item
+                else:
+                    deltas += 1
+                    handle.put("delta", {"text": item})
+        assert result is not None
+        # Lengths only: prompt and answer text are never logged.
+        log.info("chat stream ok model=%s fallback=%s chars_in=%d chars_out=%d deltas=%d",
+                 result.model, result.fallback_used, len(message), len(result.text), deltas)
+        user_saved, u_rules = redact(message)                      # before it enters the transcript
+        asst_saved, a_rules = redact(result.text)
+        session.turns.append(SavedTurn(
+            user=user_saved, assistant=asst_saved, user_redacted=bool(u_rules),
+            assistant_redacted=bool(a_rules), model=result.model, finish_reason=result.finish_reason,
+            prompt_tokens=result.prompt_tokens, completion_tokens=result.completion_tokens,
+            user_at=started, assistant_at=max(started, st.clock())))
+        st.sessions.touch(session)
+        rules = u_rules + a_rules
+        if rules:
+            log.info("turn redacted redactions=%d rules=%s", len(rules), ",".join(sorted(set(rules))))
+        history_messages = 2 * len(result.plan.history)
+        payload = ChatResponse(
+            response=result.text, model=result.model, session_id=session.id,
+            turn=session.total_turns, finish_reason=result.finish_reason, redacted=bool(rules),
+            context=ChatContext(history_messages=history_messages,
+                                history_messages_omitted=max(0, available - history_messages),
+                                memories=len(memories), retried=result.retried)).model_dump()
+        handle.put("done", payload)
+        return payload
+    except asyncio.CancelledError:
+        if not handle.cancel_requested:                            # shutdown: end the stream, then let the runner see it
+            status, detail = CATALOGUE["internal_error"]
+            handle.put("error", _error_event(request, status, "internal_error", detail))
+            raise
+        log.info("stream turn cancelled (not added to the transcript)")
+        handle.put("cancelled", {"session_id": session.id, "turn": session.total_turns})
+        return None
+    except OllamaError as e:
+        handle.put("error", _error_event(request, e.status_code, e.code, e.public_message))
+        return None
+    except APIError as e:
+        handle.put("error", _error_event(request, e.status_code, e.code, e.message))
+        return None
+    except (StorageUnavailable, sqlite3.DatabaseError) as e:       # as the /chat handlers map them
+        log.warning("stream turn storage error type=%s", type(e).__name__)
+        status, detail = CATALOGUE["storage_unavailable"]
+        handle.put("error", _error_event(request, status, "storage_unavailable", detail))
+        return None
+    except Exception as e:                                         # type only, never the message
+        log.error("stream turn failed type=%s", type(e).__name__)
+        status, detail = CATALOGUE["internal_error"]
+        handle.put("error", _error_event(request, status, "internal_error", detail))
+        return None
+    finally:
+        if registry.get(session.id) is handle:
+            del registry[session.id]
+        st.chat_slots.release()                  # released by the task, never by the handler
+        st.session_locks.release(session.id, "turn")
+
+
+@router.post("/sessions/{session_id}/cancel")
+async def cancel_turn(request: Request, session_id: str = SessionPath) -> Dict[str, Any]:
+    """Cancel the streaming turn in flight (barge-in). Idempotent."""
+    await _no_body_or_empty_object(request)
+    st = request.app.state
+    s = st.sessions.get(session_id)                                # 404
+    handle = _stream_turns(st).get(s.id)
+    if handle is None or handle.task is None or handle.task.done():
+        if st.session_locks.held(s.id) is not None:                # a /chat turn or a save: not cancellable
+            raise api_error("session_busy")
+        return {"session_id": s.id, "cancelled": False, "turns": s.total_turns}
+    handle.cancel_requested = True
+    handle.task.cancel()
+    await asyncio.wait({handle.task}, timeout=CANCEL_WAIT_SECONDS)   # locks are released when it ends
+    return {"session_id": s.id, "cancelled": True, "turns": s.total_turns}
 
 
 # ------------------------------------------------------------------ sessions

@@ -28,6 +28,16 @@ P1 (design §8.5, §8.7, §12; S9):
   fallback model. At most 3 calls per request, never back to the primary.
 * A reply longer than 100,000 characters (after reasoning is removed) is an
   unusable response (``ollama_bad_response``).
+
+Run 4 (exception E1, approved 2026-12-09): ``chat_stream`` is a separate streaming
+path for ``POST /chat/stream``. ``chat``/``_chat_once`` (``stream:false``) are
+unchanged. The streaming request is the same payload with ``stream:true`` (same
+options, ``truncate:false``, ``shift:false``). Errors before the first text
+delta follow exactly the same rules (overflow → one retry on the same model;
+fallback only for fallback-eligible errors). Once text has been emitted there is
+no retry and no fallback: the error is raised to the caller. The final reply is
+``strip_reasoning`` of the whole streamed text, with the same empty-answer and
+100,000-character checks; the deltas are a best-effort live view of it.
 """
 from __future__ import annotations
 
@@ -35,7 +45,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, List, Optional, Union
 
 import httpx
 
@@ -184,6 +194,40 @@ def strip_reasoning(text: str) -> str:
     return text.strip()
 
 
+class _ThinkFilter:
+    """Live view of ``strip_reasoning`` for streamed text: leading ``<think>…</think>`` blocks are held back
+    and leading whitespace is dropped; everything after them is passed through as it arrives."""
+
+    def __init__(self) -> None:
+        self._buf = ""
+        self._state = "start"                        # start | think | text
+
+    def feed(self, s: str) -> str:
+        if self._state == "text":
+            return s
+        self._buf += s
+        out = ""
+        while self._state != "text":
+            if self._state == "start":
+                head = self._buf.lstrip()
+                if not head or (len(head) < 7 and "<think>".startswith(head.lower())):
+                    return out                       # maybe the start of a tag: wait
+                if head.lower().startswith("<think>"):
+                    self._buf, self._state = head[7:], "think"
+                    continue
+                out, self._buf, self._state = head, "", "text"
+                return out
+            idx = self._buf.lower().find("</think>")
+            if idx < 0:
+                return out
+            self._buf, self._state = self._buf[idx + 8:], "start"
+        return out
+
+    def flush(self) -> str:
+        rest, self._buf = self._buf, ""
+        return rest.lstrip() if self._state == "start" else ""
+
+
 def _normalise_model_name(name: str) -> str:
     return name if ":" in name else f"{name}:latest"
 
@@ -302,6 +346,141 @@ class OllamaService:
         finish = "length" if data.get("done_reason") == "length" else "stop"
         return _Reply(answer, finish, _count(data.get("prompt_eval_count")),
                       _count(data.get("eval_count")))
+
+    async def chat_stream(self, plan: "PromptPlan") -> AsyncIterator[Union[str, ChatResult]]:
+        """Stream ``plan``: yields text deltas (str), then exactly one ``ChatResult`` (the final reply).
+
+        Before the first delta the rules of ``chat`` apply unchanged (overflow → one retry with fewer
+        history turns on the SAME model; fallback-eligible errors → the fallback model, never back).
+        After a delta has been emitted, any error is raised as it is: no retry, no fallback."""
+        from backend.context import plan_retry
+
+        models = [self._settings.primary_model]
+        if self._settings.fallback_model:
+            models.append(self._settings.fallback_model)
+        i, retried = 0, False
+        while True:
+            emitted = False
+            try:
+                async for item in self._stream_once(models[i], plan):
+                    if isinstance(item, _Reply):
+                        yield ChatResult(text=item.text, model=models[i], fallback_used=(i == 1), plan=plan,
+                                         retried=retried, finish_reason=item.finish_reason,
+                                         prompt_tokens=item.prompt_tokens,
+                                         completion_tokens=item.completion_tokens)
+                        return
+                    emitted = True
+                    yield item
+                raise OllamaBadResponse()                       # unreachable: _stream_once ends with a reply
+            except ContextOverflow as overflow:
+                if retried or emitted:
+                    logger.warning("context overflow after retry model=%s", models[i])
+                    raise
+                nxt = plan_retry(plan, overflow.info)
+                if nxt is None:
+                    logger.warning("context overflow with no history to remove model=%s", models[i])
+                    raise
+                logger.info("context overflow model=%s prompt_tokens=%s history_turns=%d->%d; retrying",
+                            models[i], overflow.info.prompt_tokens, len(plan.history), len(nxt.history))
+                plan, retried = nxt, True                    # SAME model; never fall back on overflow
+            except OllamaError as error:
+                if not emitted and i == 0 and len(models) > 1 and error.fallback_eligible:
+                    logger.warning("primary model %s failed (%s); trying fallback %s",
+                                   models[0], error.code, models[1])
+                    i = 1                                    # keeps the current plan
+                    continue
+                raise
+
+    async def _stream_once(self, model: str, plan: "PromptPlan") -> AsyncIterator[Union[str, _Reply]]:
+        """One streaming request (NDJSON lines). Yields deltas, then one ``_Reply``."""
+        from backend.context import NUM_CTX, RESPONSE_RESERVE
+
+        payload: Dict[str, Any] = {
+            "model": model,
+            "messages": plan.messages(),
+            "stream": True,
+            "think": False,
+            "truncate": False,
+            "shift": False,
+            "options": {"num_ctx": NUM_CTX, "num_predict": RESPONSE_RESERVE},
+        }
+        parts: List[str] = []
+        shown = 0
+        done: Optional[Dict[str, Any]] = None
+        filt = _ThinkFilter()
+        try:
+            async with self._client.stream("POST", "/api/chat", json=payload) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    try:
+                        body = response.json()
+                    except ValueError:
+                        body = None
+                    info = classify_overflow(response.status_code, body)
+                    if info is not None:
+                        logger.warning("ollama context overflow model=%s prompt_tokens=%s n_ctx=%s",
+                                       model, info.prompt_tokens, info.context_limit)
+                        raise ContextOverflow(info)
+                    if response.status_code == 404:
+                        logger.error("ollama model not found model=%s", model)
+                        raise ModelNotFound()
+                    logger.error("ollama error model=%s status=%d", model, response.status_code)
+                    raise OllamaError()
+                async for line in response.aiter_lines():
+                    if not line.strip():
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except ValueError:
+                        obj = None
+                    if not isinstance(obj, dict):
+                        logger.error("ollama bad stream line model=%s", model)
+                        raise OllamaBadResponse()
+                    if "error" in obj:
+                        logger.error("ollama stream error model=%s", model)
+                        raise OllamaError()
+                    message = obj.get("message")
+                    content = message.get("content", "") if isinstance(message, dict) else ""
+                    if not isinstance(content, str):
+                        logger.error("ollama bad stream content model=%s", model)
+                        raise OllamaBadResponse()
+                    if content:
+                        parts.append(content)
+                        out = filt.feed(content)
+                        if out:
+                            shown += len(out)
+                            if shown > MAX_REPLY_CHARS:
+                                logger.error("ollama reply too long model=%s chars=%d", model, shown)
+                                raise OllamaBadResponse()
+                            yield out
+                    if obj.get("done") is True:
+                        done = obj
+                        break
+        except httpx.ConnectTimeout as exc:
+            logger.error("ollama connect timeout model=%s", model)
+            raise OllamaUnavailable() from exc
+        except httpx.TimeoutException as exc:
+            logger.error("ollama timeout model=%s type=%s", model, type(exc).__name__)
+            raise OllamaTimeout() from exc
+        except httpx.TransportError as exc:
+            logger.error("ollama unreachable model=%s type=%s", model, type(exc).__name__)
+            raise OllamaUnavailable() from exc
+
+        if done is None:
+            logger.error("ollama stream ended without done model=%s", model)
+            raise OllamaBadResponse()
+        answer = strip_reasoning("".join(parts))
+        if not answer:
+            logger.error("ollama empty answer model=%s", model)
+            raise OllamaBadResponse()
+        if len(answer) > MAX_REPLY_CHARS:
+            logger.error("ollama reply too long model=%s chars=%d", model, len(answer))
+            raise OllamaBadResponse()
+        tail = filt.flush()
+        if tail:
+            yield tail
+        finish = "length" if done.get("done_reason") == "length" else "stop"
+        yield _Reply(answer, finish, _count(done.get("prompt_eval_count")), _count(done.get("eval_count")))
 
     async def health(self) -> Dict[str, Any]:
         """Report whether Ollama is reachable and which configured models are installed."""

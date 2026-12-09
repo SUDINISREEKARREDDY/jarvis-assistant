@@ -116,6 +116,39 @@ Same fields plus `messages: [{role, content, redacted}]`: this session's **unsav
 `{"assistant", "response", "model"}`; no session is created and nothing is kept. Saved memories
 are still included in the prompt.
 
+### `POST /chat/stream` → 200 `text/event-stream` (Run 4, exception E1)
+
+The same session turn as `POST /chat` with a `session_id`, streamed as Server-Sent Events. Body
+`{"message": "…", "session_id": "…"}`; **`session_id` is required** (there is no session-less
+streaming). Every check runs before the stream starts and fails as an ordinary JSON error with the
+same status, code and body as `/chat`: 422 (validation, `message_too_long`), 413, 403
+`forbidden_origin`, 404 `session_not_found`, 409 `session_ended` / `session_full` / `session_busy`
+(+`Retry-After: 5`), 429 `busy` (+`Retry-After: 5`). It shares the session's turn lock and the two
+chat slots with `/chat`.
+
+Events, in order: `start` `{"session_id", "turn"}`, zero or more `delta` `{"text"}`, then exactly one of:
+
+- `done`: the same body as `/chat` with a session (`assistant`, `response`, `model`, `session_id`,
+  `turn`, `finish_reason`, `redacted`, `context`). `response` is the whole reply and is authoritative;
+  the deltas are a live view of it (reasoning blocks are never streamed).
+- `error`: the usual error shape plus `status`, e.g.
+  `{"detail": "The language model returned an error.", "code": "ollama_error", "request_id": "…", "status": 502}`.
+- `cancelled`: `{"session_id", "turn"}` after `POST /sessions/{id}/cancel`.
+
+The turn is added to the transcript, with the same redaction, **only on `done`**. Fallback and the
+single context-overflow retry happen only before the first delta; after text was streamed an Ollama
+error ends the turn with `error` and nothing is kept. A client that disconnects does not stop the
+turn: it completes and is added to the transcript (the P1 rule). Logs record lengths and models only.
+
+### `POST /sessions/{id}/cancel` → 200 (Run 4, exception E3)
+
+No body (or exactly `{}`). Cancels the streaming turn in flight: the Ollama request is closed, the
+turn is **not** added to the transcript, and the lock and chat slot are released before this
+response is sent; the stream ends with `cancelled` and a later turn works normally.
+`{"session_id": "…", "cancelled": true, "turns": 2}`. With nothing in flight it is a no-op,
+`"cancelled": false` (idempotent; also after `/end`). A non-streaming `/chat` turn or a save in
+progress cannot be cancelled: `409 session_busy`. Errors: 404 `session_not_found`, 422, 403.
+
 ### `POST /sessions/{id}/end` → 200
 
 No body (or exactly `{}` as JSON; anything else is 422).

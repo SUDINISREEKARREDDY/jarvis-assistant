@@ -68,6 +68,17 @@ Request: `{"save": true}` or `{"save": false}`. `save` must be a strict JSON boo
 - A decided session is erased; any further call gets 404 `session_not_found`.
 Errors: 404 `session_not_found`; 409 `session_not_ended` (decision before `/end`) **[DECISION D7]**; 422; 503.
 
+### 3.5a `POST /chat/stream` and `POST /sessions/{id}/cancel` (Run 4, exceptions E1 + E3)
+Streaming is an additional, sessions-only path; `POST /chat` is unchanged. `POST /chat/stream`
+(`{"message","session_id"}`, session required) runs the same checks with the same errors before
+streaming Server-Sent Events `start` → `delta`… → exactly one of `done` (the `/chat` session body),
+`error` (error shape + `status`) or `cancelled`. The transcript is updated, with the same redaction,
+only when the turn completes (`done`); a failure after partial text keeps nothing. A client
+disconnect does not stop the turn (it completes and is kept). `POST /sessions/{id}/cancel` (no body
+or `{}`) stops a streaming turn in flight: the turn is not kept, the locks are released before the
+response, `{"session_id","cancelled":true,"turns"}`; with nothing in flight `"cancelled": false`
+(idempotent); a `/chat` turn or a save in progress → 409 `session_busy`. Full reference: P1_API.md §3.
+
 ### 3.6 Conversation endpoints (S11, from the approved design §7.6–7.10)
 `GET /conversations`, `GET /conversations/{id}`, `PATCH /conversations/{id}`, `DELETE /conversations/{id}`, `GET /conversations/{id}/messages` keep the approved shapes. **`POST /conversations` is removed.** `DELETE` and `PATCH` return 409 `conversation_busy` while a session is open on that conversation. Deleted data remains in backups and pre-restore folders (privacy note, S13).
 
