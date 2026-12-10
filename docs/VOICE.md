@@ -84,8 +84,10 @@ tested on arrays and fakes; never run with a microphone. See §8.
   `.venv/bin/python -m backend.agent.selfcheck --config ~/Desktop/JARVIS-Development/jarvis-config/agent.json`
 - Start the backend with voice and the agent:
   `JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$HOME/Desktop/JARVIS-Development/jarvis-config/agent.json ./run.sh`
-- Start the daemon: `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh`. **Not usable yet:** it refuses until the
-  approved live session (microphone library installed, macOS Microphone permission; see `voice/LIVE_EVAL.md`).
+- Start the live daemon (Run 6): `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh --live [--echo headphones|speakers]
+  [--activation push_to_talk|wake_word|both]`. **Only in the guided live session** (`voice/LIVE_EVAL.md`, Step 5): it
+  refuses unless the pinned library from `voice/live_setup.sh` is installed, the models are present and the backend's
+  voice token is readable, then asks for `YES`. Never run by the engineer.
 
 ## 4. Running the daemon on files
 - Unit and end-to-end tests (no models): `voice-env/bin/python -m pytest -p no:cacheprovider -m "not models" voice/tests`
@@ -167,6 +169,25 @@ states, or `offline`).
 - The default voice-env must contain no microphone library (static test). After `voice/live_setup.sh`, only the pinned
   `sounddevice` is allowed, and tests still block importing it.
 
+### 6.6 Live loop and speaker (Run 6, `voice/live.py`, `SpeakerSink`)
+- `SpeakerSink` mirrors `MicSource`: injected output opener; the same single lazy library loader
+  (`_LazyAudioLibrary`, still exactly one `import_module` in `voice/`); refuses without the live permission flag; a
+  bounded in-RAM queue (30 s; `play` waits for room, a stalled device drops new audio after a timeout); `flush()`
+  drops queued audio at once (barge-in, Stop); `close()` makes the output silent at once and aborts/closes the stream
+  (tested with a fake device: well under 200 ms, no sound after close). Nothing is written to disk.
+- `voice/run_voice.sh --live` → `voice.daemon.main` → `voice.live.preflight` (permission flag, the live-setup marker and
+  the pinned library version read from its metadata without importing it, models, voice token) → typed `YES` →
+  `LiveSession`. It starts muted.
+- Activation: push-to-talk by default (Return opens one listening window, exactly like a wake; muted stays muted);
+  the wake word only with `--activation wake_word|both`. Stop in every form: key `s`, the page's Stop (command
+  long-poll), the spoken "stop listening"; resume only by key `r` or the page.
+- Replies wait for the speaker to play out before the follow-up or save window opens. Half duplex (`--echo speakers`):
+  no capture while speaking, a raised wake threshold, and input frames dropped for `guard_after_sentence_s` after
+  speaking.
+- Shutdown (key `q`, end of input, SIGINT/SIGTERM): Stop, then the open voice session is ended and decided **No**,
+  then the speaker and the microphone are closed. The whole loop is tested with fake devices through the real backend
+  (`voice/tests/test_live_loop.py`); with real devices it has never run.
+
 ## 7. Licences
 See `voice/models.md` (manifest with SHA-256, sources, attribution). Key points: the openWakeWord pretrained model is
 CC BY-NC-SA 4.0 (non-commercial, accepted for private use, D2); Parakeet weights are CC-BY-4.0 (attribution);
@@ -184,7 +205,7 @@ Not run by the engineer: no microphone library has been installed and no device 
   wake only opens a listening window, and the long-term fix is a custom model with speaker verification (Phase 6).
 - On speakers (no headphones) barge-in by voice is limited; half-duplex raises the wake threshold while speaking.
 - The end-to-end demo with the real language model has not run yet (Ollama was not running during Runs 4–5).
-- The always-on daemon is not wired to the microphone and speakers yet (`voice/run_voice.sh` without options still
-  refuses); only the live-evaluation harness can use the microphone, in the Product Owner's session.
+- The live loop (Run 6) is wired and tested with fake devices only; real microphone, real speaker, real echo and
+  real latency are untested until the Product Owner's session (`voice/LIVE_EVAL.md`, Step 5).
 - Tools by voice: open an allowlisted app, search/read in approved folders (`~/JARVIS-Files`), time, status and help.
   Anything needing a confirmation is refused by voice for now.

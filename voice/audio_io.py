@@ -11,12 +11,20 @@ Sources yield 16 kHz mono int16 frames; sinks take float32 PCM at any rate.
   ``VoiceConfig.allow_microphone`` is True. ``close()`` really closes the stream.
 * ``NullSink`` / ``MemorySink``: output to nowhere / to RAM (tests). Nothing in
   this module writes audio to disk; there is no file sink in the daemon.
+* ``SpeakerSink`` (Run 6): the live speaker, mirroring ``MicSource``: injected
+  stream opener, the same single lazy import of the audio library, refuses unless
+  the live session's permission flag is set, a bounded in-RAM output queue,
+  ``flush()`` drops queued audio at once (barge-in), ``close()`` stops output
+  within 200 ms and forgets the queue. Never opened by the engineer.
 """
 from __future__ import annotations
 
 import abc
+import threading
+import time
 import wave
-from typing import List, Optional, Tuple
+from collections import deque
+from typing import Deque, List, Optional, Tuple
 
 import numpy as np
 
@@ -117,7 +125,19 @@ class FileSource(ArraySource):
         super().__init__(pcm)
 
 
-class MicSource(AudioSource):
+class _LazyAudioLibrary:
+    """The ONE place that loads the audio library (``MicSource`` and ``SpeakerSink`` share it): lazily, only from a
+    default opener, which only runs after the live session's permission check. Tests inject fake openers."""
+
+    LIBRARY = "sounddevice"           # PortAudio binding; only in voice/requirements-voice-live.txt (live session)
+
+    def _library(self):                                         # pragma: no cover - needs the live session
+        import importlib
+
+        return importlib.import_module(self.LIBRARY)            # lazy: only here, only when allowed
+
+
+class MicSource(_LazyAudioLibrary, AudioSource):
     """Live microphone input. Never opened in Runs 4–5 (the live session needs the Product Owner present).
 
     * Opening requires ``allow_microphone=True`` (set only by ``JARVIS_VOICE_ALLOW_MICROPHONE=1``).
@@ -132,7 +152,6 @@ class MicSource(AudioSource):
       every buffer: no audio is retained after close. Blocks arriving after close are ignored.
     """
 
-    LIBRARY = "sounddevice"           # PortAudio binding; only in voice/requirements-voice-live.txt (live session)
     POLL_S = 0.05
 
     def __init__(self, *, allow_microphone: bool, queue_frames: int = 64, opener=None) -> None:
@@ -152,9 +171,7 @@ class MicSource(AudioSource):
         self.dropped = 0
 
     def _default_opener(self, callback):                        # pragma: no cover - needs the live session
-        import importlib
-
-        sd = importlib.import_module(self.LIBRARY)              # lazy: only here, only when allowed
+        sd = self._library()
         dev = sd.query_devices(kind="input")
         rate = int(dev["default_samplerate"])
         stream = sd.InputStream(samplerate=rate, channels=1, dtype="float32", blocksize=int(rate * 0.02),
@@ -282,3 +299,168 @@ class MemorySink(AudioSink):
         for c, _ in self.chunks:
             c.fill(0.0)
         self.chunks.clear()
+
+
+class SpeakerSink(_LazyAudioLibrary, AudioSink):
+    """Live speaker output (Run 6). Mirrors ``MicSource``; never opened by the engineer.
+
+    * Creating it requires ``allow_audio=True`` (the live session's ``JARVIS_VOICE_ALLOW_MICROPHONE=1``).
+    * The stream opener is injected: ``opener(callback) -> (stream, samplerate, channels)``; ``stream`` has
+      ``start()``, ``stop()``, ``close()`` and optionally ``abort()``; ``callback(outdata, frames)`` is called on the
+      audio thread and must fill ``outdata`` (frames × channels float32). The default opener loads the audio
+      library lazily (``_LazyAudioLibrary``) and opens the default output device at its native rate.
+    * ``play()`` resamples to the device rate and appends to a bounded queue in RAM (``max_seconds``). When the
+      queue is full, ``play()`` waits for room (the speaker drains it), and gives up after ``play_timeout_s``
+      (the chunk is dropped and counted). A single chunk longer than the whole queue is cut to fit (counted).
+    * ``flush()`` (barge-in, Stop) drops everything queued at once; the next audio block is silence.
+    * ``wait_drained()`` blocks until the queue has played out, or until a flush/close.
+    * ``close()`` drops the queue, makes the callback output silence at once, and aborts/stops and closes the
+      stream; it returns within ``CLOSE_DEADLINE_S`` (200 ms) with a well-behaved stream. Nothing is written to disk.
+    """
+
+    CLOSE_DEADLINE_S = 0.2
+
+    def __init__(self, *, allow_audio: bool, max_seconds: float = 30.0, play_timeout_s: float = 35.0,
+                 opener=None) -> None:
+        if allow_audio is not True:
+            raise MicrophoneNotAllowed("audio output is not enabled (JARVIS_VOICE_ALLOW_MICROPHONE)")
+        if not 1.0 <= max_seconds <= 120.0:
+            raise ValueError("max_seconds must be between 1 and 120")
+        self._opener = opener if opener is not None else self._default_opener
+        self._max_seconds = float(max_seconds)
+        self._play_timeout_s = float(play_timeout_s)
+        self._cond = threading.Condition()
+        self._chunks: Deque[np.ndarray] = deque()
+        self._queued = 0
+        self._max = 0
+        self._gen = 0                                   # bumped by flush/close: wakes and voids waiters
+        self._rate = 24000
+        self._channels = 1
+        self._stream = None
+        self._closed = True
+        self.dropped = 0                                # chunks dropped (queue full for too long, or after close)
+        self.truncated = 0                              # chunks cut to the queue size
+        self.flushes = 0
+        self.underruns = 0                              # callbacks that had to pad with silence mid-chunk
+
+    def _default_opener(self, callback):                        # pragma: no cover - needs the live session
+        sd = self._library()
+        dev = sd.query_devices(kind="output")
+        rate = int(dev["default_samplerate"])
+        stream = sd.OutputStream(samplerate=rate, channels=1, dtype="float32", blocksize=int(rate * 0.02),
+                                 callback=lambda outdata, frames, time_info, status: callback(outdata, frames))
+        return stream, rate, 1
+
+    def open(self) -> None:
+        if self._stream is not None:
+            return
+        stream, rate, channels = self._opener(self._on_out)
+        with self._cond:
+            self._rate, self._channels = int(rate), max(1, int(channels))
+            self._max = int(self._max_seconds * self._rate)
+            self._closed = False
+            self._stream = stream
+        stream.start()
+
+    @property
+    def sample_rate(self) -> int:
+        return self._rate
+
+    @property
+    def is_open(self) -> bool:
+        return self._stream is not None
+
+    @property
+    def pending_seconds(self) -> float:
+        with self._cond:
+            return self._queued / self._rate if self._rate else 0.0
+
+    def play(self, pcm: np.ndarray, sample_rate: int) -> None:
+        x = np.asarray(pcm, dtype=np.float32).ravel()
+        if x.size == 0:
+            return
+        with self._cond:
+            if self._closed:
+                self.dropped += 1
+                return
+            rate, cap, gen = self._rate, self._max, self._gen
+        y = resample_linear(x, int(sample_rate), rate)
+        if y.size > cap:
+            y = y[:cap]
+            self.truncated += 1
+        deadline = time.monotonic() + self._play_timeout_s
+        with self._cond:
+            while not self._closed and self._gen == gen and self._queued + y.size > self._max:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self._cond.wait(min(left, 0.05))
+            if self._closed or self._gen != gen or self._queued + y.size > self._max:
+                y.fill(0.0)
+                self.dropped += 1                       # flushed, closed or stalled meanwhile: never played
+                return
+            self._chunks.append(y)
+            self._queued += y.size
+
+    def _on_out(self, outdata, frames: int) -> None:
+        """Audio thread: fill ``outdata`` from the queue, silence when empty or closed. Never raises."""
+        out = np.zeros(int(frames), dtype=np.float32)
+        with self._cond:
+            if not self._closed:
+                pos = 0
+                while pos < out.size and self._chunks:
+                    c = self._chunks[0]
+                    n = min(c.size, out.size - pos)
+                    out[pos:pos + n] = c[:n]
+                    pos += n
+                    if n == c.size:
+                        self._chunks.popleft()
+                    else:
+                        self._chunks[0] = c[n:]
+                    self._queued -= n
+                if 0 < pos < out.size:
+                    self.underruns += 1
+                self._cond.notify_all()
+        try:
+            outdata[:] = out.reshape(-1, 1) if np.ndim(outdata) == 2 else out
+        except Exception:                                                    # pragma: no cover - defensive
+            pass
+
+    def _drop_queue(self) -> None:
+        for c in self._chunks:
+            c.fill(0.0)
+        self._chunks.clear()
+        self._queued = 0
+        self._gen += 1
+        self._cond.notify_all()
+
+    def flush(self) -> None:
+        """Barge-in / Stop: drop everything not yet played, at once."""
+        with self._cond:
+            self.flushes += 1
+            self._drop_queue()
+
+    def wait_drained(self, timeout: float = 120.0) -> bool:
+        """Block until the queue has played out (True), or a flush/close/timeout happened (False)."""
+        deadline = time.monotonic() + timeout
+        with self._cond:
+            gen = self._gen
+            while self._queued > 0 and not self._closed and self._gen == gen:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return False
+                self._cond.wait(min(left, 0.05))
+            return self._queued == 0 and not self._closed and self._gen == gen
+
+    def close(self) -> None:
+        """Stop output now and forget the queue. The callback outputs silence from this moment on."""
+        with self._cond:
+            self._closed = True
+            self._drop_queue()
+        s, self._stream = self._stream, None
+        if s is not None:
+            try:
+                stop = getattr(s, "abort", None) or s.stop     # abort: PortAudio drops its own buffers too
+                stop()
+            finally:
+                s.close()

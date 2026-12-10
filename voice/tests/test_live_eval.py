@@ -169,7 +169,7 @@ def test_every_option_in_the_run_voice_help_is_dispatched():
     sh = (Path(live_eval.__file__).parent / "run_voice.sh").read_text()
     helped = set(re.findall(r"^#\s+voice/run_voice\.sh (--[a-z-]+)", sh, re.M))
     cases = set(re.findall(r"^\s+(--[a-z-]+)\)", sh, re.M))
-    assert helped == {"--check", "--demo", "--live-eval"} and helped <= cases
+    assert helped == {"--check", "--demo", "--live-eval", "--live"} and helped <= cases   # Run 6: --live
 
 
 def test_a_command_with_no_speech_counts_as_all_words_wrong():

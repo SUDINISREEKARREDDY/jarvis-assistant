@@ -24,7 +24,8 @@ from urllib.parse import urlsplit
 DEFAULT_MODELS_DIR = str(Path.home() / "Desktop" / "JARVIS-Development" / "voice-models")
 STT_ENGINES = ("parakeet", "whispercpp")
 TTS_ENGINES = ("kokoro", "say")
-ECHO_MODES = ("headphones", "half_duplex")
+ECHO_MODES = ("headphones", "half_duplex")      # half_duplex = speakers (no self-listening while speaking)
+ACTIVATIONS = ("push_to_talk", "wake_word", "both")  # Run 6: how the live daemon opens a listening window
 
 
 class VoiceConfigError(ValueError):
@@ -70,6 +71,8 @@ class VoiceConfig:
     say_voice: str = "Samantha"
     tts_queue_max: int = 8
     echo_mode: str = "headphones"
+    # Run 6: the live daemon's activation. Push-to-talk (a key) is the default; the wake word is optional.
+    activation: str = "push_to_talk"
     # Microphone: never opened unless explicitly allowed (live evaluation only).
     allow_microphone: bool = False
     # Backend client
@@ -112,6 +115,8 @@ class VoiceConfig:
             raise VoiceConfigError(f"tts_engine must be one of {TTS_ENGINES}")
         if self.echo_mode not in ECHO_MODES:
             raise VoiceConfigError(f"echo_mode must be one of {ECHO_MODES}")
+        if self.activation not in ACTIVATIONS:
+            raise VoiceConfigError(f"activation must be one of {ACTIVATIONS}")
         if not 1 <= self.tts_queue_max <= 8:
             raise VoiceConfigError("tts_queue_max must be between 1 and 8")
         for name in ("tts_voice", "say_voice"):
@@ -168,4 +173,4 @@ def load_config(env: Optional[Mapping[str, str]] = None, **overrides) -> VoiceCo
     return VoiceConfig(**values)
 
 
-__all__ = ["ECHO_MODES", "STT_ENGINES", "TTS_ENGINES", "VoiceConfig", "VoiceConfigError", "load_config"]
+__all__ = ["ACTIVATIONS", "ECHO_MODES", "STT_ENGINES", "TTS_ENGINES", "VoiceConfig", "VoiceConfigError", "load_config"]

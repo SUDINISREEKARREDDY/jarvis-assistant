@@ -1,8 +1,17 @@
-# Live microphone evaluation (plan §6 Phase 1b): guided script for the Product Owner
+# Live voice session (plan §6 Phase 1b + the live loop): guided script for the Product Owner
 
-**Status: prepared in Runs 4–5, never run.** JARVIS has never opened a microphone. D7 approves the evaluation in
-principle, but the engineer may not install the microphone library, open a device or trigger the macOS prompt:
-you run every step below yourself, at the Mac. Plan about 90 minutes (60 of them are the unattended false-wake part).
+**Status: prepared in Runs 4–6, never run.** JARVIS has never opened a microphone or played audio. D7 approves the
+live session in principle, but the engineer may not install the audio library, open a device or trigger the macOS
+prompt: you run every step below yourself, at the Mac. The session has two parts:
+
+- **Part A, measurements** (Steps 0–4, about 90 minutes, 60 of them unattended): wake word, false wakes and
+  speech-to-text accuracy, with numbers only.
+- **Part B, the whole live loop** (Step 5, about 20 minutes, added in Run 6): talk to JARVIS through the microphone
+  and hear the answers. That covers push-to-talk, the optional wake word, streamed spoken replies, barge-in, every
+  form of Stop, the save question, headphones versus speakers, and a clean shutdown.
+- **Step 6** turns the permission off again.
+
+Use the repository copy that has the Run 6 code: the `run6` branch until its pull request is merged, then `main`.
 
 What it keeps: **numbers only.** Frames stay in memory and are discarded after each trial. No audio file, no clip
 folder, no transcript (you see only "word errors: 1/6  STT 240 ms"). The optional results file is a small JSON of
@@ -64,7 +73,44 @@ Other options: `--skip-wake`, `--skip-room`, `--skip-commands`.
 - Give the JSON (or the table) to the engineer: it goes into `deliverables/VOICE_BENCHMARKS.md` as MEASURED (live),
   next to the synthetic Phase 0 numbers.
 
-## Step 5: permission off, then verify (3 min)
+## Step 5 (Part B, Run 6): the whole live loop (≈ 20 min)
+Code: `voice/live.py` (`LiveSession`) and `voice/daemon.py` (`main`), `SpeakerSink` in `voice/audio_io.py`. The whole
+loop is tested with fake devices (`voice/tests/test_live_loop.py`, `test_speaker_sink.py`); with real devices it has
+never run. Nothing is recorded: audio stays in memory; the backend keeps a conversation only after an explicit yes.
+
+1. **Start Ollama and the backend** (Terminal tab 1), as in `docs/VOICE.md` §3.5:
+   `JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$HOME/Desktop/JARVIS-Development/jarvis-config/agent.json ./run.sh`
+2. **Open the web page** `http://127.0.0.1:8001/app/` (after `cd frontend && npm run build`): the Voice panel shows
+   the daemon's state and has the **Stop listening** and **Resume listening** buttons.
+3. **Start the live daemon** (Terminal tab 2, the one that has the Microphone permission):
+   ```bash
+   JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh --live --echo headphones
+   ```
+   It refuses unless the permission flag is set, the pinned library from Step 1 is installed, the models are
+   present and the backend is running with voice enabled. Then it asks for `YES` and starts **muted** (microphone
+   closed). Keys, each followed by Return: Return alone = talk, `s` = Stop listening, `x` = stop speaking,
+   `r` = resume, `e` = end the conversation, `q` = quit.
+4. **Check each item, and note what you hear and see (no recording):**
+   | # | Do | Expect |
+   |---|---|---|
+   | a | `r` (or **Resume listening** in the page) | orange microphone dot on; the page shows `standby` |
+   | b | Return, then ask "What is the capital of Australia?" | the chime, then **only the answer** (Run 6 fix E6: the model's reasoning is never spoken; the first word comes after the model has finished reasoning, several seconds at first) |
+   | c | ask a follow-up within 8 s, without a key | an answer; then the follow-up window closes |
+   | d | ask for a long answer, press `x` while it plays | silence at once; JARVIS listens again only after Return |
+   | e | Return while it is speaking | it stops and listens (barge-in by push-to-talk) |
+   | f | `s`, then `r`, then the page's **Stop listening**, then `r`, then Return and say "stop listening" | each time: the orange dot goes off, the page shows `muted`; only `r` or the page resumes, never your voice |
+   | g | Return, "goodbye JARVIS", answer "yes, save it" | "Saved."; the conversation is in the page's saved list. Silence or "no" saves nothing |
+   | h | Return, "open Safari" | Safari opens: the **first real use of the app launcher** (only the four allowlisted apps; anything else is refused) |
+   | i | `q` (or Ctrl-C) | "Stopped."; the orange dot is off; an unsaved conversation is discarded |
+5. **Optional: the wake word.** Restart with `--activation both` (Return still works) or `--activation wake_word`,
+   then say "Hey JARVIS, what time is it?". A wake only opens a listening window.
+6. **Optional: speakers instead of headphones.** Restart with `--echo speakers`. JARVIS then does not listen while
+   it speaks, needs a louder "Hey JARVIS" to interrupt, and ignores the room for a moment after it stops. Check
+   that it never answers itself.
+7. Tell the engineer what worked and what did not: whether the chime and voice are too loud or quiet, the delay
+   to the first word, barge-in, the Stop forms, and any false wakes.
+
+## Step 6: permission off, then verify (3 min)
 1. **System Settings → Privacy & Security → Microphone → switch Terminal off** (keep it off until daily use is
    approved). Alternative: `tccutil reset Microphone com.apple.Terminal` (macOS asks again next time).
 2. Verify: the menu bar shows no orange dot; `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/live_setup.sh --check` still
@@ -74,5 +120,5 @@ Other options: `--skip-wake`, `--skip-room`, `--skip-commands`.
 4. Nothing else to clean up: no audio or transcripts were written. Only the JSON you asked for exists.
 
 ## Not covered here
-The always-on daemon (`voice/run_voice.sh` with no option) still refuses to start live: the live loop with
-`MicSource` and a speaker output are not wired yet and need their own approved step after these results.
+Starting the daemon automatically at login (no LaunchAgent exists), daily always-on use, and Tier 3 actions by voice.
+`voice/run_voice.sh` with no option only prints its help.

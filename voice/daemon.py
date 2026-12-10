@@ -183,6 +183,23 @@ class VoiceDaemon:
         except InvalidEvent:
             log.info("control %s ignored in state %s", action, self.sm.state.value)
 
+    async def push_to_talk(self) -> None:
+        """Run 6: a push-to-talk key press opens one listening window, exactly as a detected wake word does (the
+        same transition and hooks); it never acts by itself. While a reply is playing it barges in first. Muted
+        stays muted (resume is a separate, explicit action)."""
+        if self.sm.state in (State.SPEAKING, State.THINKING):
+            await self.control("stop_speaking", "hotkey")
+        if self.sm.state == State.STANDBY:
+            await self.apply(self.sm.wake(1.0))
+
+    async def _await_playback(self) -> None:
+        """Run 6: with a real speaker the reply has only been QUEUED when the last sentence is handed over; wait
+        until it has played out (or a barge-in/Stop flushed it) before the follow-up window or the save window
+        starts. Sinks without ``wait_drained`` (memory, null) return at once, as before."""
+        wait = getattr(self.sink, "wait_drained", None)
+        if wait is not None:
+            await asyncio.to_thread(wait, 120.0)
+
     # ------------------------------------------------------------------ audio
     async def process_frame(self, frame: np.ndarray) -> None:
         """One 80 ms frame of int16 audio at 16 kHz."""
@@ -345,7 +362,9 @@ class VoiceDaemon:
 
     async def _fixed_reply(self, sentence: str) -> None:
         if await self._speak(sentence, reply=True):
-            await self.apply(self.sm.reply_done())
+            await self._await_playback()
+            if self.sm.state in (State.SPEAKING, State.THINKING):
+                await self.apply(self.sm.reply_done())
 
     async def _ensure_session(self) -> str:
         if self.session_id is None:
@@ -379,6 +398,7 @@ class VoiceDaemon:
                 for s in splitter.flush():
                     if not await self._speak(s, reply=True):
                         return
+                await self._await_playback()
                 if self.sm.state in (State.SPEAKING, State.THINKING):
                     await self.apply(self.sm.reply_done())
                 return
@@ -408,6 +428,9 @@ class VoiceDaemon:
                 if not spoken or self.sm.state == State.MUTED:
                     await asyncio.shield(self._decide(False, speak=False))
             if self.session_id is None:                      # decided No above
+                return
+            await self._await_playback()                     # the 10 s answer window starts after the question
+            if self.sm.state == State.MUTED or self.session_id is None:
                 return
             await self.apply(self.sm.ask_confirmation("save"))
         except BackendError as e:
@@ -481,21 +504,78 @@ class VoiceDaemon:
             self._clear_buffers()
 
 
-def main() -> int:                                          # pragma: no cover - live use needs approval
-    """Live entry point (``voice/run_voice.sh``). Refuses unless the microphone was explicitly allowed."""
-    from voice.audio_io import MicSource, MicrophoneNotAllowed
-    from voice.config import load_config
+def main(argv: Optional[List[str]] = None) -> int:          # pragma: no cover - live use needs the PO's session
+    """Live entry point (``voice/run_voice.sh --live``, Run 6). Refuses unless ``voice.live.preflight`` passes
+    (JARVIS_VOICE_ALLOW_MICROPHONE=1, the pinned live library, the models, the backend's voice token) AND the
+    operator types YES. Then: microphone + speaker + this daemon + the backend client (``voice.live``)."""
+    import argparse
 
-    cfg = load_config()
+    from voice.audio_io import MicSource, SpeakerSink
+    from voice.backend_client import default_token_path, read_token
+    from voice.check_models import check
+    from voice.config import load_config
+    from voice.live import HELP, LiveSession, NoWake, preflight, stdin_lines
+
+    p = argparse.ArgumentParser(prog="voice/run_voice.sh --live", description="The live voice daemon.")
+    p.add_argument("--echo", choices=("headphones", "speakers"), default=None,
+                   help="headphones (default) or speakers (half duplex: no self-listening while speaking)")
+    p.add_argument("--activation", choices=("push_to_talk", "wake_word", "both"), default=None,
+                   help="push_to_talk (default: Return opens a listening window), wake_word or both")
+    args = p.parse_args(argv)
+    overrides: Dict[str, Any] = {}
+    if args.echo:
+        overrides["echo_mode"] = "half_duplex" if args.echo == "speakers" else "headphones"
+    if args.activation:
+        overrides["activation"] = args.activation
+    cfg = load_config(**overrides)
     logging.basicConfig(level=cfg.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    try:
-        MicSource(allow_microphone=cfg.allow_microphone)
-    except MicrophoneNotAllowed:
-        print("Voice daemon not started: microphone use is not enabled (JARVIS_VOICE_ALLOW_MICROPHONE=1 "
-              "is required, after the approved macOS permission step). See docs/VOICE.md.")
+    token_path = cfg.token_file or default_token_path()
+    problems = preflight(cfg, token_reader=lambda: read_token(token_path),
+                         models_check=lambda: check(cfg.models, quick=True))
+    if problems:
+        print("Live voice not started:")
+        for x in problems:
+            print(" -", x)
+        print("See voice/LIVE_EVAL.md (part B).")
         return 2
-    print("Live microphone mode is prepared but not part of this build's approved scope. See voice/LIVE_EVAL.md.")
-    return 2
+    mic = MicSource(allow_microphone=cfg.allow_microphone)
+    speaker = SpeakerSink(allow_audio=cfg.allow_microphone)
+    print("This opens the MICROPHONE and the SPEAKER. Nothing is recorded to disk.")
+    print(f"Echo: {cfg.echo_mode}. Activation: {cfg.activation}. Stop at any time: key s, the web UI's Stop, "
+          "or say 'stop listening'.")
+    if input("Type YES to start: ").strip() != "YES":
+        print("Not started.")
+        return 2
+    from voice.stt import make_stt
+    from voice.tts import make_tts
+    from voice.vad import SileroVAD
+    from voice.wake import OpenWakeWordDetector
+
+    wake = OpenWakeWordDetector(cfg.models / "oww") if cfg.activation in ("wake_word", "both") else NoWake()
+    stt = make_stt(cfg)
+    client = BackendClient(cfg.backend_url, token=read_token(token_path), timeout_s=cfg.request_timeout_s)
+    daemon = VoiceDaemon(cfg, client=client, wake=wake, vad=SileroVAD(cfg.models / "vad" / "silero_vad.onnx"),
+                         stt=stt, tts=make_tts(cfg), sink=speaker)
+    session = LiveSession(daemon, mic, speaker, cfg=cfg)
+    print(HELP)
+    print("Muted until you press r (or Resume in the web UI).")
+
+    async def go() -> None:
+        try:
+            await session.run(stdin_lines(), install_signals=True)
+        finally:
+            await client.aclose()
+
+    try:
+        asyncio.run(go())
+    finally:
+        mic.close()                                           # the macOS microphone indicator turns off
+        speaker.close()
+        close = getattr(stt, "close", None)
+        if close:
+            close()
+    print("Stopped. Counts:", {k: v for k, v in daemon.counters.items()})
+    return 0
 
 
 if __name__ == "__main__":                                  # pragma: no cover

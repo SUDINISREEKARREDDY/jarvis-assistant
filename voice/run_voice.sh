@@ -7,8 +7,12 @@
 #                                         Ollama with qwen3:4b, else exits 3 "SKIPPED"); no microphone
 #   voice/run_voice.sh --live-eval        live-microphone evaluation: NEEDS the Product Owner's approval
 #                                         (see voice/LIVE_EVAL.md); refuses unless JARVIS_VOICE_ALLOW_MICROPHONE=1
-#   voice/run_voice.sh                    the live daemon: refuses unless JARVIS_VOICE_ALLOW_MICROPHONE=1
-#                                         (not approved in Run 4). Stop listening: the web interface's Stop button.
+#   voice/run_voice.sh --live [--echo headphones|speakers] [--activation push_to_talk|wake_word|both]
+#                                         the live daemon (Run 6): microphone + speaker + backend. ONLY in the
+#                                         Product Owner's guided session (voice/LIVE_EVAL.md, part B); refuses
+#                                         unless JARVIS_VOICE_ALLOW_MICROPHONE=1 AND the pinned library from
+#                                         voice/live_setup.sh is installed, then asks for YES. Push-to-talk is the
+#                                         default; Stop: key s, the web UI's Stop button, or "stop listening".
 #
 # Environment: JARVIS_VOICE_ENV (default ~/Desktop/JARVIS-Development/voice-env),
 #              JARVIS_VOICE_MODELS_DIR (default ~/Desktop/JARVIS-Development/voice-models).
@@ -35,6 +39,7 @@ case "${1:-}" in
   --check)     shift; exec "$PY" -s -E -m voice.check_models "$@" ;;
   --demo)      shift; exec "$PY" -s -E -m voice.demo_file_conversation --idle-gate "$@" ;;
   --live-eval) shift; exec "$PY" -s -E -m voice.live_eval "$@" ;;
-  -h|--help)   sed -n '2,16p' "$0"; exit 0 ;;
-  *)           exec "$PY" -s -E -m voice.daemon "$@" ;;
+  --live)      shift; exec "$PY" -s -E -m voice.daemon "$@" ;;
+  -h|--help)   sed -n '2,19p' "$0"; exit 0 ;;
+  *)           sed -n '2,19p' "$0" >&2; exit 2 ;;
 esac
