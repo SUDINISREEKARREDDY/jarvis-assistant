@@ -4,6 +4,7 @@ import { clearSessionId, loadSessionId, saveSessionId } from "./sessionStore.js"
 import ArcReactor from "./components/ArcReactor.jsx";
 import Composer from "./components/Composer.jsx";
 import ConfirmDialog from "./components/ConfirmDialog.jsx";
+import MemoriesPanel from "./components/MemoriesPanel.jsx";
 import MessageList from "./components/MessageList.jsx";
 import SaveDialog from "./components/SaveDialog.jsx";
 import SavedList from "./components/SavedList.jsx";
@@ -67,6 +68,7 @@ export default function App({ initialApi, makeDemoApi }) {
   const [statusOpen, setStatusOpen] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [lastModel, setLastModel] = useState(null);
+  const [view, setView] = useState("chat"); // Run 7: "chat" | "memories"; the chat and its session stay as they are
   const keySeq = useRef(0);
   const nextKey = () => `m${keySeq.current++}`;
   const sidebarToggle = useRef(null);
@@ -527,6 +529,16 @@ export default function App({ initialApi, makeDemoApi }) {
           J.A.R.V.I.S <span className="brand-sub">local assistant</span>
         </h1>
         {api.mode === "demo" && <span className="badge badge-warn">Demo mode</span>}
+        {typeof api.listMemories === "function" && (
+          <button
+            type="button"
+            className="btn btn-small memories-toggle"
+            aria-pressed={view === "memories"}
+            onClick={() => setView((v) => (v === "memories" ? "chat" : "memories"))}
+          >
+            Memories
+          </button>
+        )}
         <MicIndicator voice={voice.voice} onControl={voice.control} busy={voice.busy} />
       </header>
 
@@ -561,6 +573,9 @@ export default function App({ initialApi, makeDemoApi }) {
           onNewChat={newChat}
         />
 
+        {view === "memories" ? (
+          <MemoriesPanel api={api} onClose={() => setView("chat")} />
+        ) : (
         <main className="chat hud-panel" aria-labelledby="chat-title">
           <div className="chat-head">
             <h2 id="chat-title" className="chat-title">
@@ -634,6 +649,7 @@ export default function App({ initialApi, makeDemoApi }) {
             disabledReason={composerReason}
           />
         </main>
+        )}
 
         <StatusPanel
           open={statusOpen}

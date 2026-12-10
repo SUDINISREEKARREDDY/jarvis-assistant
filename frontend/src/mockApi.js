@@ -37,10 +37,27 @@ function demoVoiceStatus(state) {
   };
 }
 
+// Demo memories (Run 7): the same limits and error texts as the backend (backend/errors.py, backend/limits.py).
+export const MEMORY_MAX_CHARS = 500;
+const MEMORY_MAX_COUNT = 50;
+const MEMORY_MAX_TOKENS = 768;
+const DEMO_SECRET = /(ghp_|github_pat_|sk-ant-|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY|(password|passwd|secret|token|api[_-]?key)\s*[:=])/i;
+const estimateTokens = (text) => {
+  let ascii = 0;
+  let other = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp < 128) ascii += 1;
+    else other += new TextEncoder().encode(ch).length;
+  }
+  return Math.floor((ascii + 2) / 3) + other;
+};
+
 export function createMockApi({ delayMs = 400, now = () => Date.now(), voiceState = "standby" } = {}) {
   let voice = DEMO_VOICE_STATES.includes(voiceState) ? voiceState : voiceState === "offline" ? "offline" : "standby";
   const sessions = new Map();
   const conversations = new Map();
+  const memories = []; // oldest first, like the backend (the order JARVIS reads them in)
   let nextMessageId = 1;
   const wait = () => new Promise((r) => setTimeout(r, delayMs));
 
@@ -206,6 +223,57 @@ export function createMockApi({ delayMs = 400, now = () => Date.now(), voiceStat
       conversations.delete(id);
       return null;
     },
+  };
+  const memoryJson = (m) => ({ id: m.id, content: m.content, created_at: iso(m.created_at), updated_at: iso(m.updated_at) });
+  const memoryUsage = (list = memories) => ({
+    count: list.length,
+    max_count: MEMORY_MAX_COUNT,
+    estimated_tokens: list.reduce((n, m) => n + estimateTokens(`- ${m.content}`) + 1, 0),
+    max_tokens: MEMORY_MAX_TOKENS,
+  });
+  const checkMemory = (content, selfId = null) => {
+    if (typeof content !== "string") fail(422, "invalid_request", "Invalid request.");
+    const text = content.trim();
+    const field = (msg) => {
+      throw new ApiError(422, "invalid_request", "Invalid request.", null, [
+        { loc: ["body", "content"], msg: `Value error, content ${msg}`, type: "value_error" },
+      ]);
+    };
+    if (!text) field("must not be empty");
+    if (/[\t\n\r]/.test(text)) field("must be a single line");
+    if (text.length > MEMORY_MAX_CHARS) field(`must be at most ${MEMORY_MAX_CHARS} characters`);
+    if (DEMO_SECRET.test(text))
+      fail(422, "secret_detected", "This looks like a secret, so it can't be saved. Secret detection is heuristic and may not catch every secret.");
+    if (memories.some((m) => m.id !== selfId && m.content === text))
+      fail(409, "memory_duplicate", "An identical memory already exists.");
+    return text;
+  };
+  const memoryLimit = () =>
+    fail(409, "memory_limit_reached", "Memory is full (50 memories or 768 estimated tokens). Delete or shorten a memory first.");
+  const findMemory = (id) => memories.find((m) => m.id === id) || fail(404, "memory_not_found", "Memory not found.");
+  api.listMemories = async () => ({ items: memories.map(memoryJson), next_cursor: null, usage: memoryUsage() });
+  api.createMemory = async (content) => {
+    const text = checkMemory(content);
+    const next = [...memories, { content: text }];
+    if (next.length > MEMORY_MAX_COUNT || memoryUsage(next).estimated_tokens > MEMORY_MAX_TOKENS) memoryLimit();
+    const m = { id: hex(), content: text, created_at: now(), updated_at: now() };
+    memories.push(m);
+    return memoryJson(m);
+  };
+  api.updateMemory = async (id, content) => {
+    const m = findMemory(id);
+    const text = checkMemory(content, id);
+    if (text === m.content) return memoryJson(m);
+    const next = memories.map((x) => (x.id === id ? { content: text } : x));
+    if (memoryUsage(next).estimated_tokens > MEMORY_MAX_TOKENS) memoryLimit();
+    m.content = text;
+    m.updated_at = now();
+    return memoryJson(m);
+  };
+  api.deleteMemory = async (id) => {
+    const m = findMemory(id);
+    memories.splice(memories.indexOf(m), 1);
+    return null;
   };
   // Demo voice: a simulated daemon (?mock=1&voice=<state> picks the starting state; "offline" too).
   api.voiceStatus = async () =>

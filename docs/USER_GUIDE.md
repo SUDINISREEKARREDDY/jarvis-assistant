@@ -76,9 +76,18 @@ or run `.venv/bin/python -m backend --repair-incomplete` (see `docs/S5_RESTORE_A
 ## 6. Memories
 
 Memories are short facts JARVIS adds to every prompt ("I prefer metric units."). They are only
-created, changed or deleted through the API (`/memories`, see `docs/P1_API.md`); chatting never
-creates one, even if you ask JARVIS to "remember" something. Limits: 50 memories, about 768
-tokens in total, 500 characters each. The web interface does not manage memories yet.
+created, changed or deleted by you: on the **Memories** screen (Run 7) or through the API (`/memories`, see
+`docs/P1_API.md`). Chatting never creates one, even if you ask JARVIS to "remember" something, and JARVIS never
+suggests one. Limits: 50 memories, about 768 tokens in total, 500 characters each, one line.
+
+On the Memories screen (button **Memories** in the top bar):
+- **Add**: type the fact in **New memory** and press **Add memory** (or Enter). The counter shows `n/500`.
+- **Edit**: **Edit** on a memory, change it, **Save** (Escape cancels).
+- **Delete**: **Delete** on a memory, then confirm **Delete memory** in the dialog. This cannot be undone.
+- They are listed oldest first, the order JARVIS reads them in, with how much of the limit is used.
+- Text that looks like a secret is refused with "This looks like a secret, so it can't be saved." Nothing is
+  saved then; the text stays in the box so you can change it.
+- **Back to chat** returns to your chat exactly as you left it.
 
 ## 7. Demo mode
 
@@ -100,7 +109,7 @@ nothing anywhere. A "Demo mode" badge is shown.
 |---|---|---|
 | `JARVIS_HOST` / `JARVIS_PORT` | `127.0.0.1` / `8001` | where JARVIS listens (loopback only) |
 | `JARVIS_OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama (must be loopback) |
-| `JARVIS_PRIMARY_MODEL` / `JARVIS_FALLBACK_MODEL` | `qwen3:4b` / `llama3.2:3b` | models |
+| `JARVIS_PRIMARY_MODEL` / `JARVIS_FALLBACK_MODEL` | `qwen3:4b` / `llama3.2:3b` | models (for fast voice replies: `qwen3:4b-instruct-2507-q4_K_M`, see `docs/VOICE.md` §10) |
 | `JARVIS_DB_PATH` | `data/jarvis.db` | database file |
 | `JARVIS_SESSION_IDLE_SECONDS` | `1800` (60–86400) | idle timeout of an unsaved chat |
 | `JARVIS_MAX_SESSIONS` | `20` (1–200) | open chats at once |

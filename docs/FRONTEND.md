@@ -32,11 +32,12 @@ frontend/
   index.html, vite.config.js
   src/main.jsx            chooses the live API or demo mode (?mock=1)
   src/App.jsx             state and flows (sessions, save question, saved list, restore)
-  src/api.js              fetch client; ApiError {status, code, detail, retryAfter}
+  src/api.js              fetch client; ApiError {status, code, detail, retryAfter, errors}
   src/mockApi.js          demo mode: same API and error shapes, in memory only
   src/sessionStore.js     session ID in sessionStorage (the only thing stored in the browser)
   src/components/         SavedList, MessageList, AssistantReply, Composer, StatusPanel,
-                          SaveDialog, ConfirmDialog, Modal, ArcReactor (decorative ring)
+                          SaveDialog, ConfirmDialog, Modal, ArcReactor (decorative ring),
+                          MemoriesPanel (Run 7)
   src/styles.css          HUD theme
   src/__tests__/          vitest suites (api, app flows, mockApi, layout)
   src/test/setup.js       per-test teardown: unmount, empty both storages, restore spies
@@ -60,6 +61,27 @@ frontend/
   returns focus to its toggle; Escape inside a dialog answers the dialog only.
 - An unmounted App never touches `sessionStorage` (work that finishes after unmount is ignored),
   so one test, or one closed view, can't clear another's session.
+
+## Memories screen (Run 7)
+
+The **Memories** button in the top bar (`aria-pressed`) swaps the centre panel for `MemoriesPanel`; **Back to chat**
+swaps it back. The chat, its session and the draft stay as they were (nothing is ended or sent).
+
+- Only the existing API: `GET /memories?limit=50` (all 50 fit in one page; a **Load more** button follows
+  `next_cursor` if there ever is one), `POST /memories`, `PATCH /memories/{id}`, `DELETE /memories/{id}`.
+  Nothing is created by opening the screen, by chatting or by the model; there are no suggestions.
+- Order: as the API returns them, oldest first, which is the order they are put into the prompt. Usage line:
+  "N of 50 memories · about T of 768 tokens" from the API's `usage`.
+- Add and edit check the backend's rules first (not empty, one line, at most 500 characters; a live `n/500`
+  counter). Server errors are shown in plain words: the API's `detail` (secret detected, duplicate, memory full,
+  not found), or for a 422 `invalid_request` the field rule from `errors[].msg`. A refused text stays in the box.
+- Delete always asks first (`ConfirmDialog`, Cancel focused, Escape = Cancel). A memory deleted elsewhere is
+  reported and the list reloaded.
+- Edit is inline: the field gets the focus, Escape cancels, focus returns to the item's Edit button.
+- Announcements ("Memory added.", "Memory changed.", "Memory deleted.") go to a polite live region. No animation.
+- Demo mode (`?mock=1`): `mockApi.js` keeps memories in page memory only, with the same limits, error codes and texts
+  (a simple pattern stands in for the secret scanner).
+- Tests: `src/__tests__/memories.test.jsx` (15).
 
 ## Streaming (Run 5)
 

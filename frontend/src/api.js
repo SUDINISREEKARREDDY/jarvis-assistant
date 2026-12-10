@@ -2,13 +2,15 @@
 // (/app) or by the Vite dev server, which proxies these paths to the backend.
 
 export class ApiError extends Error {
-  constructor(status, code, detail, retryAfter = null) {
+  constructor(status, code, detail, retryAfter = null, errors = null) {
     super(detail);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.detail = detail;
     this.retryAfter = retryAfter;
+    // Run 7: the field messages of a 422 (for example "content must be at most 500 characters"), when given.
+    this.errors = Array.isArray(errors) ? errors.filter((e) => e && typeof e.msg === "string") : [];
   }
 }
 
@@ -86,7 +88,7 @@ async function request(fetchImpl, method, path, body) {
     const detail =
       data && typeof data.detail === "string" ? data.detail : `Request failed (HTTP ${res.status}).`;
     const code = data && typeof data.code === "string" ? data.code : `http_${res.status}`;
-    throw new ApiError(res.status, code, detail, res.headers.get("Retry-After"));
+    throw new ApiError(res.status, code, detail, res.headers.get("Retry-After"), data && data.errors);
   }
   return data;
 }
@@ -162,6 +164,15 @@ export function createApi(fetchImpl = (...args) => fetch(...args)) {
       return call("GET", `/conversations/${encodeURIComponent(id)}/messages?${q}`);
     },
     deleteConversation: (id) => call("DELETE", `/conversations/${encodeURIComponent(id)}`),
+    // Memories (Run 7): only ever written by an explicit action of the user on the Memories screen.
+    listMemories(cursor = null) {
+      const q = new URLSearchParams({ limit: "50" });
+      if (cursor) q.set("cursor", cursor);
+      return call("GET", `/memories?${q}`);
+    },
+    createMemory: (content) => call("POST", "/memories", { content }),
+    updateMemory: (id, content) => call("PATCH", `/memories/${encodeURIComponent(id)}`, { content }),
+    deleteMemory: (id) => call("DELETE", `/memories/${encodeURIComponent(id)}`),
     // Voice (Run 4): status and four control actions; the page never handles audio or transcripts.
     voiceStatus: () => call("GET", "/voice/status"),
     voiceControl(action) {
