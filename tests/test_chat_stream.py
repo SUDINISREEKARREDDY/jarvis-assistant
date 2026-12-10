@@ -132,7 +132,7 @@ async def test_partial_failure_mid_stream(client, fake_ollama):
     sid = await new_session(client)
     r, events = await stream_turn(client, sid)
     assert r.status_code == 200
-    assert [e for e, _ in events] == ["start", "delta", "error"]
+    assert [e for e, _ in events] == ["start", "error"]  # Run 6 (E6): text with no </think> is held back until a normal end; dropped on error/cancel
     err = events[-1][1]
     assert err == {"detail": "The language model returned an error.", "code": "ollama_error",
                    "request_id": r.headers["x-request-id"], "status": 502}

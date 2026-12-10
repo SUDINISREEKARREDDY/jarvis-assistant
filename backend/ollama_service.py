@@ -38,6 +38,15 @@ fallback only for fallback-eligible errors). Once text has been emitted there is
 no retry and no fallback: the error is raised to the caller. The final reply is
 ``strip_reasoning`` of the whole streamed text, with the same empty-answer and
 100,000-character checks; the deltas are a best-effort live view of it.
+
+Run 6 (exception E6, approved 2026-12-10, streaming path only): qwen3 writes its
+reasoning even with ``"think": false``, often without an opening ``<think>``, so the
+Run 4 filter streamed it. ``_ThinkFilter`` now holds ALL streamed text back until
+the first ``</think>`` or the normal end of the stream and releases only what
+``strip_reasoning`` keeps; held text is dropped on an error or a cancel. The retry
+and fallback rules are unchanged: a stream counts as started exactly when the Run 4
+filter would have shown text (``_StartDetector``). The payload, ``chat``/``_chat_once``,
+the final reply and what is saved are unchanged.
 """
 from __future__ import annotations
 
@@ -194,9 +203,146 @@ def strip_reasoning(text: str) -> str:
     return text.strip()
 
 
+_OPEN, _CLOSE = "<think>", "</think>"
+
+
+def _tag_prefix_at(s: str) -> int:
+    """Index where a possible, still incomplete ``<think>``/``</think>`` tag starts at the end of ``s``
+    (case-insensitive), or ``len(s)`` if the end of ``s`` cannot be the start of a tag."""
+    low = s.lower()
+    for i in range(max(0, len(s) - len(_CLOSE) + 1), len(s)):
+        tail = low[i:]
+        if _OPEN.startswith(tail) or _CLOSE.startswith(tail):
+            return i
+    return len(s)
+
+
 class _ThinkFilter:
-    """Live view of ``strip_reasoning`` for streamed text: leading ``<think>…</think>`` blocks are held back
-    and leading whitespace is dropped; everything after them is passed through as it arrives."""
+    """Live view of ``strip_reasoning`` for streamed text (Run 6, exception E6).
+
+    qwen3 on Ollama writes its reasoning even with ``"think": false``, often WITHOUT an opening ``<think>``
+    tag and ending with a stray ``</think>``. Nothing in the text says so before that tag arrives, so ALL
+    text is held back until the first ``</think>`` (everything before it is reasoning and is dropped) or
+    until the stream ends normally (then the held text is the answer and is released, chunk by chunk, as
+    ``strip_reasoning`` would keep it). After the first ``</think>`` the answer is passed through as it
+    arrives, with leading whitespace dropped, trailing whitespace and a possibly incomplete tag held back
+    until more text follows, further ``<think>…</think>`` blocks removed and a later stray ``</think>``
+    dropping the text before it that is still held. Held text is NEVER released on an error or a cancel.
+
+    For a reply of the form ``[reasoning]</think>answer`` (with or without the opening tag, and with
+    ``<think>…</think>`` blocks anywhere) the joined output equals ``strip_reasoning`` of the whole text
+    exactly. If the model wrote a second stray ``</think>`` after answer text that was already released,
+    the live text can differ from the final reply; the final ``done`` reply (``strip_reasoning``) is
+    authoritative and is what is saved."""
+
+    def __init__(self) -> None:
+        self._held: List[str] = []                  # pre state: every chunk, kept to release them faithfully
+        self._buf = ""
+        self._ws = ""                               # text state: trailing whitespace held back
+        self._state = "pre"                          # pre | start | think_lead | text | think_mid
+
+    @property
+    def held_chars(self) -> int:
+        return len(self._buf) + len(self._ws)
+
+    def feed(self, s: str) -> str:
+        if self._state == "pre":
+            self._held.append(s)
+            scan_from = max(0, len(self._buf) - len(_CLOSE) + 1)
+            self._buf += s
+            idx = self._buf.lower().find(_CLOSE, scan_from)
+            if idx < 0:
+                return ""
+            self._held, self._buf, self._state = [], self._buf[idx + len(_CLOSE):], "start"
+            return self._run()
+        self._buf += s
+        return self._run()
+
+    def _run(self) -> str:
+        out: List[str] = []
+        while True:
+            low = self._buf.lower()
+            if self._state == "start":
+                head = self._buf.lstrip()
+                if not head or (len(head) < len(_OPEN) and _OPEN.startswith(head.lower())):
+                    self._buf = head
+                    break                                     # maybe the start of a tag: wait
+                if head.lower().startswith(_OPEN):
+                    self._buf, self._state = head[len(_OPEN):], "think_lead"
+                    continue
+                self._buf, self._state = head, "text"
+                continue
+            if self._state in ("think_lead", "think_mid"):
+                idx = low.find(_CLOSE)
+                if idx < 0:
+                    break
+                self._buf = self._buf[idx + len(_CLOSE):]
+                self._state = "start" if self._state == "think_lead" else "text"
+                continue
+            # text
+            i_open, i_close = low.find(_OPEN), low.find(_CLOSE)
+            if i_close >= 0 and (i_open < 0 or i_close < i_open):
+                # stray closing tag: strip_reasoning keeps only what follows it; drop what is still held
+                self._buf, self._ws, self._state = self._buf[i_close + len(_CLOSE):], "", "start"
+                continue
+            if i_open >= 0:
+                self._emit(out, self._buf[:i_open])
+                self._buf, self._state = self._buf[i_open:], "think_mid"
+                continue
+            cut = _tag_prefix_at(self._buf)
+            self._emit(out, self._buf[:cut])
+            self._buf = self._buf[cut:]
+            break
+        return "".join(out)
+
+    def _emit(self, out: List[str], text: str) -> None:
+        if not text:
+            return
+        body = text.rstrip()
+        if body:
+            out.append(self._ws + body)
+            self._ws = text[len(body):]
+        else:
+            self._ws += text
+
+    def flush_chunks(self) -> List[str]:
+        """The stream ended normally: what is still held, as ``strip_reasoning`` would keep it."""
+        state, buf, held = self._state, self._buf, self._held
+        self._held, self._buf, self._state = [], "", "done"
+        if state == "pre":
+            if not held or _OPEN_TAG_RE.match(buf):
+                return []                                     # nothing, or an unclosed reasoning block
+            chunks = list(held)
+            while chunks and not chunks[0].lstrip():
+                chunks.pop(0)
+            while chunks and not chunks[-1].rstrip():
+                chunks.pop()
+            if not chunks:
+                return []
+            chunks[0] = chunks[0].lstrip()
+            chunks[-1] = chunks[-1].rstrip()
+            return chunks
+        if state == "start":
+            rest = buf.strip()
+            return [rest] if rest else []
+        if state in ("text", "think_mid"):
+            # think_mid: an unclosed <think> AFTER answer text is kept by strip_reasoning, so it is released
+            tail = (self._ws + buf).rstrip() if buf.strip() else ""
+            self._ws = ""
+            return [tail] if tail else []
+        return []                                             # think_lead: unclosed reasoning
+
+    def flush(self) -> str:
+        return "".join(self.flush_chunks())
+
+
+_STARTED = object()                   # private marker from _stream_once to chat_stream; never leaves this module
+
+
+class _StartDetector:
+    """The Run 4 streaming filter, kept ONLY to decide when a stream counts as started for the retry and
+    fallback rules (``chat_stream``): exactly when the Run 4 filter would have shown the first text. Its
+    output is never shown. This keeps those rules byte-for-byte as they were before E6."""
 
     def __init__(self) -> None:
         self._buf = ""
@@ -363,6 +509,9 @@ class OllamaService:
             emitted = False
             try:
                 async for item in self._stream_once(models[i], plan):
+                    if item is _STARTED:
+                        emitted = True                       # the model has begun its reply (Run 4 rule)
+                        continue
                     if isinstance(item, _Reply):
                         yield ChatResult(text=item.text, model=models[i], fallback_used=(i == 1), plan=plan,
                                          retried=retried, finish_reason=item.finish_reason,
@@ -391,8 +540,9 @@ class OllamaService:
                     continue
                 raise
 
-    async def _stream_once(self, model: str, plan: "PromptPlan") -> AsyncIterator[Union[str, _Reply]]:
-        """One streaming request (NDJSON lines). Yields deltas, then one ``_Reply``."""
+    async def _stream_once(self, model: str, plan: "PromptPlan") -> AsyncIterator[Union[str, _Reply, object]]:
+        """One streaming request (NDJSON lines). Yields ``_STARTED`` once (when the Run 4 filter would have
+        shown text), deltas (reasoning held back, see ``_ThinkFilter``), then one ``_Reply``."""
         from backend.context import NUM_CTX, RESPONSE_RESERVE
 
         payload: Dict[str, Any] = {
@@ -408,6 +558,7 @@ class OllamaService:
         shown = 0
         done: Optional[Dict[str, Any]] = None
         filt = _ThinkFilter()
+        start, started = _StartDetector(), False
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as response:
                 if response.status_code >= 400:
@@ -446,12 +597,16 @@ class OllamaService:
                         raise OllamaBadResponse()
                     if content:
                         parts.append(content)
+                        if not started and start.feed(content):
+                            started = True
+                            yield _STARTED                   # retry/fallback rules: as if text was shown
                         out = filt.feed(content)
+                        shown += len(out)
+                        if shown + filt.held_chars > MAX_REPLY_CHARS:
+                            logger.error("ollama reply too long model=%s chars=%d", model,
+                                         shown + filt.held_chars)
+                            raise OllamaBadResponse()
                         if out:
-                            shown += len(out)
-                            if shown > MAX_REPLY_CHARS:
-                                logger.error("ollama reply too long model=%s chars=%d", model, shown)
-                                raise OllamaBadResponse()
                             yield out
                     if obj.get("done") is True:
                         done = obj
@@ -476,8 +631,7 @@ class OllamaService:
         if len(answer) > MAX_REPLY_CHARS:
             logger.error("ollama reply too long model=%s chars=%d", model, len(answer))
             raise OllamaBadResponse()
-        tail = filt.flush()
-        if tail:
+        for tail in filt.flush_chunks():                 # held text, released only on a normal end
             yield tail
         finish = "length" if done.get("done_reason") == "length" else "stop"
         yield _Reply(answer, finish, _count(done.get("prompt_eval_count")), _count(done.get("eval_count")))

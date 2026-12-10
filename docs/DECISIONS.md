@@ -132,3 +132,23 @@ below was applied as an **assumption to be confirmed**.
 10. **A broken stream is never resent** by the web page (the backend finishes and keeps the turn, P1 rule); only a stream that could not be set up falls back to `/chat`.
 11. **`frontend/dist` was not rebuilt** (not needed by the brief); a manual check of streaming needs `npm run build` or `npm run dev`.
 12. **The always-on daemon is still not connected to the microphone and speakers.** Only the live-evaluation harness can open the microphone, in the Product Owner's session.
+
+## Run 6 (2026-12-10, branch `run6`) — Product Owner answers and how they were applied
+
+### Product Owner answers (one question round at the start of Run 6, 2026-12-10)
+| # | Question | Answer | How it was applied |
+|---|---|---|---|
+| E6 | Change the protected `backend/ollama_service.py`, streaming path only, to stop qwen3's reasoning from being streamed | Approved | The streaming filter and `_stream_once`/`chat_stream` only; `chat`/`_chat_once`, the payload, `strip_reasoning`, the final reply and the transcript are unchanged. |
+| Ollama | Start `ollama serve` (default config) if it is down when live checks need it | Yes | Used only if needed, stopped by exact PID afterwards. |
+| GitHub | Push `run6` and open a pull request into `main` | Push and open the PR | Never merged or approved by Claude Code. |
+| Notes tool | Tier 3 `create_note` | Not now | S3 skipped. |
+
+### Implementation decisions (Run 6)
+1. **Option (a), make the model not reason, was measured and rejected** (qwen3:4b, Ollama 0.34.2, 10 prompts each): `"think": false` still put reasoning in the reply text 10/10 (9 closed by a stray `</think>`, 1 cut off by the 1024-token limit). `/no_think` in the message did the same 10/10. `"think": true` moved the reasoning into Ollama's separate `thinking` field 10/10, but the answer then started only after the reasoning (median 12.2 s), 1 of 10 gave no answer text, and it changes the request, which must stay the same as `/chat`'s (`test_payload_is_the_non_streaming_payload_with_stream_true`). Raw results: `deliverables/RUN6_think_probe.jsonl`.
+2. **Option (b) was implemented: hold everything back until `</think>` or a normal end.** Nothing in the text identifies reasoning without an opening tag until the `</think>` arrives, so a reply that has no `</think>` (for example from llama3.2) is released in one burst just before `done`.
+3. **Held text is dropped on an error or a cancel, never released.** This is the only way to guarantee that reasoning is never shown or spoken. Four existing tests asserted that plain text with no tags appears as a `delta` before an error or cancel. Only that assertion line changed in each, marked `Run 6 (E6)`: `test_ollama_stream::test_no_fallback_after_text_was_emitted`, `test_chat_stream::test_partial_failure_mid_stream`, `test_turn_cancel::test_cancel_mid_stream` and `test_turn_cancel::test_turn_cancelled_by_shutdown_ends_the_stream`. New tests cover the original intent ("text was shown, then an error or cancel") with a reply that contains `</think>`. This deviates from the brief's "every existing test unchanged": that rule could not be met together with the fix, because those fakes stream plain text exactly like qwen3's untagged reasoning.
+4. **The retry and fallback rules are unchanged.** A stream still counts as started exactly when the Run 4 filter would have shown text (`_StartDetector`, the Run 4 filter kept verbatim), even though that text is now held back.
+5. **Held reasoning counts towards the 100,000-character reply cap**, so held memory stays bounded.
+6. **Known limit:** if the model writes a second stray `</think>` after answer text was already released, the live text can differ from the final reply. The final reply (`strip_reasoning`) is authoritative and is the only thing saved. This was not seen in the live runs.
+7. **New finding, not fixed (outside E6):** when qwen3 reaches the 1024-token reply limit before writing `</think>` (1 of 10 live prompts), `strip_reasoning` keeps the reasoning as the answer, on `/chat` too, with `finish_reason: "length"`. The stream releases exactly that text, as the brief requires. A fix needs the non-streaming path or a larger limit: a Product Owner decision.
+8. **The flaky "restores an unsaved chat" frontend test now freezes `Date.now`** (the countdown is computed from it); 20/20 runs green.

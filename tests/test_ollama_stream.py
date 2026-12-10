@@ -156,7 +156,7 @@ async def test_no_fallback_after_text_was_emitted():
     with pytest.raises(OllamaError) as ei:
         async for item in s.chat_stream(plan_first([], [], "q")):
             deltas.append(item)
-    assert type(ei.value) is OllamaError and deltas == ["Partial"] and fake.models == ["qwen3:4b"]
+    assert type(ei.value) is OllamaError and deltas == [] and fake.models == ["qwen3:4b"]  # Run 6 (E6): text with no </think> is held back until a normal end; dropped on error/cancel
     await s.aclose()
 
 

@@ -183,6 +183,9 @@ describe("finishing a chat", () => {
 
 describe("reload restore", () => {
   it("restores an unsaved chat from GET /sessions/{id}", async () => {
+    // Run 6: the countdown is computed from Date.now(); a frozen clock keeps "25:00" from turning into
+    // "24:59" when a second boundary passes during the test (it was flaky with the real clock).
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_765_000_000_000);
     const sid = "a".repeat(32);
     window.sessionStorage.setItem(KEY, sid);
     const api = spyApi(
@@ -208,6 +211,7 @@ describe("reload restore", () => {
     expect(screen.getByText("Your unsaved chat was restored.")).toBeInTheDocument();
     expect(api.getSession).toHaveBeenCalledWith(sid);
     expect(screen.getByText("25:00")).toBeInTheDocument();
+    clock.mockRestore();
   });
 
   it("reopens the save question for an ended session", async () => {

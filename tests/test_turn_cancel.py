@@ -46,7 +46,7 @@ async def test_cancel_mid_stream(client, fake_ollama, jarvis_logs):
     assert gate.closed and not gate.finished                     # the Ollama stream was closed
     resp = await task
     events = parse_sse(resp.text)
-    assert [e for e, _ in events] == ["start", "delta", "cancelled"]
+    assert [e for e, _ in events] == ["start", "cancelled"]  # Run 6 (E6): text with no </think> is held back until a normal end; dropped on error/cancel
     assert events[-1][1] == {"session_id": sid, "turn": 0}
     assert (await view(client, sid))["turns"] == 0 and (await view(client, sid))["messages"] == []
     assert "stream turn cancelled" in jarvis_logs.text and sid not in jarvis_logs.text
@@ -178,7 +178,7 @@ async def test_turn_cancelled_by_shutdown_ends_the_stream(client, fake_ollama):
     handle = _stream_turns(client.app.state)[sid]
     handle.task.cancel()
     events = parse_sse((await asyncio.wait_for(task, 5)).text)
-    assert [e for e, _ in events] == ["start", "delta", "error"] and events[-1][1]["code"] == "internal_error"
+    assert [e for e, _ in events] == ["start", "error"] and events[-1][1]["code"] == "internal_error"  # Run 6 (E6): text with no </think> is held back until a normal end; dropped on error/cancel
     await wait_idle(client)
     assert (await view(client, sid))["turns"] == 0
     assert client.app.state.session_locks.held(sid) is None and client.app.state.chat_slots._value == 2

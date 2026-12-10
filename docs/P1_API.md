@@ -130,15 +130,28 @@ Events, in order: `start` `{"session_id", "turn"}`, zero or more `delta` `{"text
 
 - `done`: the same body as `/chat` with a session (`assistant`, `response`, `model`, `session_id`,
   `turn`, `finish_reason`, `redacted`, `context`). `response` is the whole reply and is authoritative;
-  the deltas are a live view of it (reasoning blocks are never streamed).
+  the deltas are a live view of it (reasoning is never streamed, see below).
 - `error`: the usual error shape plus `status`, e.g.
   `{"detail": "The language model returned an error.", "code": "ollama_error", "request_id": "…", "status": 502}`.
 - `cancelled`: `{"session_id", "turn"}` after `POST /sessions/{id}/cancel`.
 
 The turn is added to the transcript, with the same redaction, **only on `done`**. Fallback and the
-single context-overflow retry happen only before the first delta; after text was streamed an Ollama
+single context-overflow retry happen only before the model has begun its reply; after that an Ollama
 error ends the turn with `error` and nothing is kept. A client that disconnects does not stop the
 turn: it completes and is added to the transcript (the P1 rule). Logs record lengths and models only.
+
+**Reasoning is held back (Run 6, exception E6).** qwen3 writes its reasoning even with
+`"think": false`, usually with no opening `<think>` and a stray `</think>` before the answer. So every
+streamed reply is held back until the first `</think>` (everything before it is reasoning and is never
+sent) or until the reply ends with `done`. After `</think>` the answer streams as it is generated. A
+reply with no `</think>` at all (for example from `llama3.2:3b`) arrives in one burst of deltas just
+before `done`. Held text is **dropped** on an `error` or a `cancel`, so a reply that fails or is
+cancelled while the model is still reasoning shows no deltas at all. The joined deltas equal `response`
+for every reply of the form "[reasoning]`</think>`answer". If the model writes a second stray `</think>`
+after answer text was already sent, the deltas can differ, and `response` is authoritative. Cost: for
+qwen3 the first delta arrives only after the reasoning (measured in `RUN6_REPORT.md`). "The model has
+begun its reply" (the retry and fallback rule above) is decided exactly as before E6: at the first text
+that the Run 4 filter would have shown, even though that text is now held back.
 
 ### `POST /sessions/{id}/cancel` → 200 (Run 4, exception E3)
 
