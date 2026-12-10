@@ -127,6 +127,10 @@ async def test_conversation_saved_after_spoken_yes(tmp_path):
         assert [m["content"] for m in view["messages"]] == ["what is two plus two", "Four, obviously.",
                                                             "and three plus three", "Six."]
         assert ollama.requests[0]["stream"] is True
+        # Run 7: the daemon's session is in voice mode: the speakable style line ends the system prompt
+        from backend.context import VOICE_STYLE
+        from backend.ollama_service import SYSTEM_PROMPT
+        assert [r["messages"][0]["content"] for r in ollama.requests] == [SYSTEM_PROMPT + VOICE_STYLE] * 2
         assert [m["content"] for m in ollama.requests[1]["messages"][1:]] == [
             "what is two plus two", "Four, obviously.", "and three plus three"]
         await say(d, "goodbye JARVIS", wake=False)

@@ -70,7 +70,9 @@ Memories are only written through `/memories`, never from chat.
 
 ### `POST /sessions` → 201
 
-Body `{}` (new chat) or `{"conversation_id": "<32 hex>"}` (continue a saved conversation).
+Body `{}` (new chat) or `{"conversation_id": "<32 hex>"}` (continue a saved conversation). Optional
+(Run 7): `"mode": "voice"` for short, speakable replies; absent or `null` = default; any other value is 422.
+Details: `docs/P1_SESSION_API.md` §3.1.
 
 ```json
 {"session_id": "…32 hex…", "state": "active", "conversation_id": null, "resumed": false,

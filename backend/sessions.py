@@ -47,6 +47,7 @@ class Session:
     resume_turns: Tuple[StoredTurn, ...] = ()    # its newest saved turns (redacted), newest first
     turns: List[SavedTurn] = field(default_factory=list)   # this session's own turns (redacted)
     discarded: bool = False
+    mode: Optional[str] = None                   # Run 7: "voice" = speakable reply style; None = default
 
     @property
     def resumed(self) -> bool:
@@ -91,7 +92,7 @@ class SessionManager:
 
     def create(self, *, conversation_id: Optional[str] = None, base_last_id: Optional[int] = None,
                base_message_count: int = 0,
-               resume_turns: Tuple[StoredTurn, ...] = ()) -> Session:
+               resume_turns: Tuple[StoredTurn, ...] = (), mode: Optional[str] = None) -> Session:
         """Register a new session. For a resumed conversation the caller already holds its
         conversation lock with kind "session"; the session now owns it."""
         self.check_capacity()
@@ -100,7 +101,7 @@ class SessionManager:
         while sid in self._sessions:                       # practically unreachable
             sid = secrets.token_hex(16)
         s = Session(sid, now, now, conversation_id=conversation_id, base_last_id=base_last_id,
-                    base_message_count=base_message_count, resume_turns=resume_turns)
+                    base_message_count=base_message_count, resume_turns=resume_turns, mode=mode)
         self._sessions[sid] = s
         log.info("session started resumed=%s open_sessions=%d", s.resumed, len(self._sessions))
         return s

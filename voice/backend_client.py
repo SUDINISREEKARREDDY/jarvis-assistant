@@ -91,7 +91,9 @@ class BackendClient:
 
     # ------------------------------------------------------------------ sessions
     async def create_session(self) -> str:
-        data = await self._post("/sessions")
+        # Run 7: "mode": "voice" asks the backend for short, plain, speakable replies (one to three sentences,
+        # no markdown). The backend only adds a style line to the system prompt; nothing else changes.
+        data = await self._post("/sessions", {"mode": "voice"})
         sid = data.get("session_id")
         if not isinstance(sid, str) or not re.fullmatch(r"[0-9a-f]{32}", sid):
             raise BackendError(201, "bad_response")

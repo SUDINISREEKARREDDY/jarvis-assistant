@@ -1,12 +1,13 @@
 """Developer demo (Run 4, M3): one real voice conversation on FILES, end to end. Not part of the daemon.
 
-    voice-env/bin/python -m voice.demo_file_conversation [--out results.json] [--idle-gate]
+    voice-env/bin/python -m voice.demo_file_conversation [--out results.json] [--idle-gate] [--model NAME]
 
 * Input: Phase 0 synthetic clips (read-only, JARVIS_VOICE_TESTDATA, default voice-scratch/audio): a natural
   "Hey Jarvis" clip, then two questions; "goodbye JARVIS" is synthesised in RAM; then silence (= No, so
   nothing is saved). No microphone; nothing is played aloud (MemorySink); no audio file is written.
 * Pipeline: real openWakeWord, Silero VAD, Parakeet, Kokoro; the real JARVIS backend in-process (ASGI, no
-  port) with a temporary database that is deleted afterwards; the real local Ollama (qwen3:4b), client use only.
+  port) with a temporary database that is deleted afterwards; the real local Ollama, client use only. The reply
+  model is qwen3:4b unless ``--model`` (Run 7) names another installed one.
 * Measures per reply: end of speech → first synthesised audio ready (seconds, wall clock).
 * ``--idle-gate`` waits (polling /api/ps once a minute, up to 60 minutes) until Ollama has no model busy
   with another client; if Ollama is not running or never idle, the demo is skipped (exit code 3).
@@ -34,12 +35,12 @@ WAKE_CLIP = "wake/pos/say_Samantha_180.wav"
 QUESTIONS = ["stt/s02_Samantha_160.wav"]                    # "What is the capital of Australia?"
 
 
-def ollama_state() -> str:
+def ollama_state(model: str = MODEL) -> str:
     """'missing' (not running / model absent), 'busy' (a model is loaded by someone) or 'idle'."""
     try:
         with httpx.Client(base_url=OLLAMA, trust_env=False, follow_redirects=False, timeout=3) as c:
             tags = c.get("/api/tags").json()
-            if not any(m.get("name") == MODEL for m in tags.get("models", [])):
+            if not any(m.get("name") == model for m in tags.get("models", [])):
                 return "missing"
             ps = c.get("/api/ps").json()
     except (httpx.HTTPError, ValueError):
@@ -47,9 +48,9 @@ def ollama_state() -> str:
     return "busy" if ps.get("models") else "idle"
 
 
-def idle_gate(max_minutes: int = 60) -> str:
+def idle_gate(max_minutes: int = 60, model: str = MODEL) -> str:
     for minute in range(max_minutes + 1):
-        st = ollama_state()
+        st = ollama_state(model)
         print(f"idle gate t+{minute} min: {st}", flush=True)
         if st in ("idle", "missing"):
             return st
@@ -72,7 +73,7 @@ def frames_of(pcm: np.ndarray):
     return [pcm[i * FRAME_SAMPLES:(i + 1) * FRAME_SAMPLES] for i in range(n)]
 
 
-async def run_demo(out_path: str | None, *, ollama_transport=None, quiet: bool = False) -> dict:
+async def run_demo(out_path: str | None, *, ollama_transport=None, quiet: bool = False, model: str = MODEL) -> dict:
     """``ollama_transport`` replaces the real Ollama (tests); None = the real local Ollama."""
     from backend.config import Settings
     from backend.main import create_app
@@ -96,7 +97,8 @@ async def run_demo(out_path: str | None, *, ollama_transport=None, quiet: bool =
     os.chmod(tmp, 0o700)
     try:
         db = os.path.join(os.path.realpath(tmp), "data", "jarvis.db")
-        app = create_app(Settings(db_path=db, voice_enabled=True, fallback_model=None, request_timeout=120),
+        app = create_app(Settings(db_path=db, voice_enabled=True, primary_model=model, fallback_model=None,
+                                  request_timeout=120),
                          transport=ollama_transport)
         async with app.router.lifespan_context(app):
             client = BackendClient("http://127.0.0.1:8001", token=app.state.voice.token,
@@ -151,7 +153,7 @@ async def run_demo(out_path: str | None, *, ollama_transport=None, quiet: bool =
                                                      base_url="http://127.0.0.1:8001").get("/conversations")).json()
             await client.aclose()
         result = {
-            "model": MODEL, "turns": daemon.counters["turns"], "counters": daemon.counters,
+            "model": model, "turns": daemon.counters["turns"], "counters": daemon.counters,
             "latencies": daemon.latencies, "words_heard": words_heard, "sentences_spoken": len(spoken),
             "spoken": spoken, "states": states, "saved_conversations": len(conversations.get("items", [])),
             "wall_seconds": round(total, 2),
@@ -171,12 +173,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out")
     ap.add_argument("--idle-gate", action="store_true")
+    ap.add_argument("--model", default=MODEL, help=f"installed Ollama model for the replies (default {MODEL})")
     a = ap.parse_args(argv)
-    st = idle_gate() if a.idle_gate else ollama_state()
+    st = idle_gate(model=a.model) if a.idle_gate else ollama_state(a.model)
     if st != "idle":
-        print(f"SKIPPED: Ollama is {st} (needs a running, idle Ollama with {MODEL}; client use only).")
+        print(f"SKIPPED: Ollama is {st} (needs a running, idle Ollama with {a.model}; client use only).")
         return 3
-    result = asyncio.run(run_demo(a.out))
+    result = asyncio.run(run_demo(a.out, model=a.model))
     return 0 if result["turns"] >= 1 and result["saved_conversations"] == 0 else 1
 
 

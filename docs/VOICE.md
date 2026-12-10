@@ -1,6 +1,6 @@
 # JARVIS voice
 
-Status: **Run 5 (branch `voice`, pushed, not merged)**. Everything below runs on audio files; the live microphone is
+Status: **Run 7 (branch `run7`)**; voice reply model and one-command start: §10 and §3.5. Everything below runs on audio files; the live microphone is
 prepared but has never been opened. D7 is approved in principle; the live session is run by the Product Owner
 (`voice/LIVE_EVAL.md`).
 
@@ -84,6 +84,11 @@ tested on arrays and fakes; never run with a microphone. See §8.
   `.venv/bin/python -m backend.agent.selfcheck --config ~/Desktop/JARVIS-Development/jarvis-config/agent.json`
 - Start the backend with voice and the agent:
   `JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$HOME/Desktop/JARVIS-Development/jarvis-config/agent.json ./run.sh`
+- **One command (Run 7):** `voice/run_stack.sh --dry-run` checks everything and starts nothing;
+  `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_stack.sh [--echo headphones|speakers] [--model NAME]` starts the backend
+  above on `127.0.0.1:8001` with voice, the agent and the voice model (§10), waits for `/health`, runs the live daemon
+  in the foreground and, when it ends, stops only the backend it started (by its process number, `kill -INT`). It
+  refuses if port 8001 or 8000 is in use and never stops anything it did not start. Only in the guided live session.
 - Start the live daemon (Run 6): `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh --live [--echo headphones|speakers]
   [--activation push_to_talk|wake_word|both]`. **Only in the guided live session** (`voice/LIVE_EVAL.md`, Step 5): it
   refuses unless the pinned library from `voice/live_setup.sh` is installed, the models are present and the backend's
@@ -95,8 +100,9 @@ tested on arrays and fakes; never run with a microphone. See §8.
   fake streaming Ollama; needs `voice/requirements-voice-test.txt` in voice-env).
 - Real models on files: `voice-env/bin/python -m pytest -p no:cacheprovider -m models voice/tests`
   (`test_file_conversation_pipeline_with_fake_ollama`: real wake/VAD/Parakeet/Kokoro, fake LLM).
-- Real LLM on files: `voice-env/bin/python -m voice.demo_file_conversation --idle-gate [--out results.json]` — needs a
-  running, idle Ollama with qwen3:4b; otherwise it exits 3 with "SKIPPED".
+- Real LLM on files: `voice-env/bin/python -m voice.demo_file_conversation --idle-gate [--out results.json]
+  [--model NAME]` — needs a running, idle Ollama with the model (default qwen3:4b); otherwise it exits 3 with
+  "SKIPPED".
 
 ## 5. Endpoints
 Session streaming (M2, exceptions E1 + E3; full reference in `docs/P1_API.md` §3): `POST /chat/stream` (SSE `start`,
@@ -204,8 +210,49 @@ Not run by the engineer: no microphone library has been installed and no device 
 - Sound-alike names ("Charvi", "Jervis" …) can wake the pretrained model (34/112 near-miss clips fired in Phase 0); a
   wake only opens a listening window, and the long-term fix is a custom model with speaker verification (Phase 6).
 - On speakers (no headphones) barge-in by voice is limited; half-duplex raises the wake threshold while speaking.
-- The end-to-end demo with the real language model has not run yet (Ollama was not running during Runs 4–5).
+- Sentence-by-sentence speaking does not happen with a non-reasoning model yet: the Run 6 reasoning hold-back (E6)
+  releases its whole reply at the end of the stream (§10). Short voice replies keep this small (about 1.2 s median).
 - The live loop (Run 6) is wired and tested with fake devices only; real microphone, real speaker, real echo and
   real latency are untested until the Product Owner's session (`voice/LIVE_EVAL.md`, Step 5).
 - Tools by voice: open an allowlisted app, search/read in approved folders (`~/JARVIS-Files`), time, status and help.
   Anything needing a confirmation is refused by voice for now.
+
+## 10. Reply model for voice (Run 7, 2026-12-10)
+Measured in Run 7 (`deliverables/RUN7_MODEL_BENCH.md`, 12 prompts × 3 warm runs per model, through the real backend):
+
+| model, voice mode | first answer word, median / p90 (MEASURED) | expected end of speech → first spoken word (DERIVED) | reasoning in the reply |
+|---|---|---|---|
+| **`qwen3:4b-instruct-2507-q4_K_M`** (recommended) | 1.19 s / 2.18 s | ≈ 2.4 s / 3.4 s | 0 of 36 |
+| `llama3.2:3b` | 0.60 s / 2.19 s | ≈ 1.8 s / 3.4 s | 0 of 36 (once invented a weather forecast) |
+| `qwen3:4b` (the backend default) | 11.37 s / 50.25 s | ≈ 12.6 s / 51.5 s | 8 of 36 |
+
+"Expected" adds the Phase 0 file measurements (0.70 s endpoint silence, 0.108 s STT, 0.383 s first TTS audio, about
+0.05 s audio start); it is not a real-microphone figure.
+
+**How to choose the model.** The backend defaults in `backend/config.py` are unchanged (`qwen3:4b`, fallback
+`llama3.2:3b`). Choose by environment variable when starting the backend:
+
+```bash
+JARVIS_PRIMARY_MODEL=qwen3:4b-instruct-2507-q4_K_M \
+JARVIS_FALLBACK_MODEL=qwen3:4b \
+JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$HOME/Desktop/JARVIS-Development/jarvis-config/agent.json ./run.sh
+```
+
+- `JARVIS_PRIMARY_MODEL`: the model for every reply (web page and voice). Install it first:
+  `ollama pull qwen3:4b-instruct-2507-q4_K_M` (2.5 GB).
+- `JARVIS_FALLBACK_MODEL`: used only if the primary fails before any text. Optional: `qwen3:4b` (slow but present),
+  or empty (`JARVIS_FALLBACK_MODEL=`) for no fallback. It must differ from the primary. If it is unset, the default
+  `llama3.2:3b` is used.
+- `voice/run_stack.sh` uses `qwen3:4b-instruct-2507-q4_K_M` by default (`--model NAME` for another one) and no
+  fallback unless `JARVIS_FALLBACK_MODEL` is set.
+
+**Voice mode.** The voice daemon creates its sessions with `{"mode": "voice"}` (`docs/P1_SESSION_API.md` §3.1). The
+backend then adds one style line to the system prompt for that session only: "Your reply will be spoken aloud … one to
+three short, plain sentences … no markdown …". Nothing else changes; the line is never saved or shown. In the
+benchmark it cut reply length (median 104 → 84.5 characters), the first-word time (1.64 → 1.19 s) and markdown
+(2 → 0) for the recommended model.
+
+**Not yet streamed sentence by sentence.** The Run 6 fix (E6) holds back all streamed text until `</think>` or the end
+of the reply, so a model that never reasons is released in one burst. Passing such a model's text straight through
+needs a change to the protected `backend/ollama_service.py` (proposal E7 in the Run 7 report). Ollama's model
+capabilities cannot tell the two kinds apart (it lists `thinking` for the instruct model too).

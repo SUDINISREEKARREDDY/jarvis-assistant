@@ -45,7 +45,7 @@ import logging
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -117,6 +117,9 @@ class SessionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     conversation_id: Optional[str] = Field(default=None, pattern=ID_PATTERN)
+    # Run 7: optional reply style. "voice" appends VOICE_STYLE to the system prompt of every turn of this
+    # session (one to three plain, speakable sentences). Absent or null: exactly the default behaviour.
+    mode: Optional[Literal["voice"]] = None
 
 
 class DecisionRequest(BaseModel):
@@ -216,7 +219,8 @@ async def _run_turn(request: Request, session: Optional[Session], message: str) 
             available = session.messages_available()
             history = session.history_newest_first()
         memories = await st.db.run(load_memories)                 # read only, never written here
-        plan = plan_first(memories, history, message)
+        plan = plan_first(memories, history, message,
+                          voice=session is not None and session.mode == "voice")
         result = await st.ollama.chat(plan)
         # Lengths only: prompt and answer text are never logged (P0 line, word for word).
         logger.info("chat ok model=%s fallback=%s chars_in=%d chars_out=%d",
@@ -327,7 +331,7 @@ async def _run_stream_turn(request: Request, session: Session, message: str,
         available = session.messages_available()
         history = session.history_newest_first()
         memories = await st.db.run(load_memories)                 # read only, never written here
-        plan = plan_first(memories, history, message)
+        plan = plan_first(memories, history, message, voice=session.mode == "voice")
         handle.put("start", {"session_id": session.id, "turn": session.total_turns + 1})
         result: Optional[ChatResult] = None
         deltas = 0
@@ -417,7 +421,7 @@ async def create_session(body: SessionCreate, request: Request) -> JSONResponse:
     st.sessions.check_capacity()                                   # 429 too_many_sessions
     cid = body.conversation_id
     if cid is None:
-        s = st.sessions.create()
+        s = st.sessions.create(mode=body.mode)
         return JSONResponse(_session_view(request, s), status_code=201)
     if not st.gate.try_acquire(cid, "session"):                    # open elsewhere, renaming, deleting
         raise api_error("conversation_busy")
@@ -431,7 +435,7 @@ async def create_session(body: SessionCreate, request: Request) -> JSONResponse:
             raise api_error("conversation_incomplete") from None
         s = st.sessions.create(conversation_id=cid, base_last_id=ctx.last_message_id,
                                base_message_count=ctx.conversation.message_count,
-                               resume_turns=resume_turns)
+                               resume_turns=resume_turns, mode=body.mode)
     except BaseException:
         st.gate.release(cid, "session")
         raise

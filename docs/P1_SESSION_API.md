@@ -32,6 +32,18 @@ Response `201`:
 With `conversation_id`: `"resumed": true`, `"conversation_id": "<id>"`, `"turns"` = number of saved turns already in it. While that session is open the conversation cannot be renamed or deleted (409 `conversation_busy`).
 Errors: 404 `conversation_not_found`; 409 `conversation_incomplete`; 409 `conversation_busy` (already open in another session); 429 `too_many_sessions` **[DECISION D2]**; 422 `invalid_request`; 503 `storage_unavailable`.
 
+**Optional `mode` (Run 7, 2026-12-10).** `{"mode": "voice"}`, alone or with `conversation_id`. It asks for
+speakable replies: every turn of that session (`POST /chat` and `POST /chat/stream`) gets one fixed sentence
+appended to its system prompt, after the memories block (`VOICE_STYLE` in `backend/context.py`: answer in one to three
+short, plain sentences; no markdown, headings, lists, bullet points, tables, code, emojis or links). The voice daemon
+always sends it; the web UI never does.
+- Absent or `null` = the default behaviour, byte for byte (the Ollama request is identical; tested).
+- An enum: any other value (`"VOICE"`, `""`, `1`, `true`, a list …) is 422 `invalid_request`; unknown fields are still 422.
+- It is not part of any response: the session view and every reply keep exactly their fields.
+- It is never stored: the transcript, `GET /sessions/{id}` and a saved conversation contain only what was said and
+  answered. History turns are sent unchanged; only the system prompt carries the style.
+- It counts in the prompt budget like the rest of the system prompt (about 70 estimated tokens).
+
 ### 3.2 `POST /chat` (P0-compatible, replaces the design §7.4 persistence fields)
 Request: `{"message": "...", "session_id": "<id>"?}`.
 

@@ -2,7 +2,7 @@
 to a code, SSE parsing, token file rules."""
 from __future__ import annotations
 
-
+import json
 import os
 
 import httpx
@@ -63,6 +63,16 @@ async def test_token_only_on_voice_routes():
     for r in rec.requests:
         has = r.headers.get(TOKEN_HEADER) == "TOKEN-XYZ"
         assert has == r.url.path.startswith("/voice/"), r.url.path
+    await c.aclose()
+
+
+async def test_session_is_created_in_voice_mode():
+    """Run 7: the daemon asks for the speakable reply style, and sends nothing else."""
+    rec = Recorder()
+    c = BackendClient("http://127.0.0.1:8001", token="T", transport=httpx.MockTransport(rec))
+    assert await c.create_session() == SID
+    (req,) = rec.requests
+    assert req.url.path == "/sessions" and json.loads(req.content) == {"mode": "voice"}
     await c.aclose()
 
 
