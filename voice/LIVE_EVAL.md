@@ -11,7 +11,8 @@ prompt: you run every step below yourself, at the Mac. The session has two parts
   form of Stop, the save question, headphones versus speakers, and a clean shutdown.
 - **Step 6** turns the permission off again.
 
-Use the repository copy that has the Run 6 code: the `run6` branch until its pull request is merged, then `main`.
+Use the repository copy that has the Run 7 code: the `run7` branch until its pull requests are merged (#1, then the
+Run 7 one), then `main`. Part B is now **one command**, `voice/run_stack.sh` (Run 7).
 
 What it keeps: **numbers only.** Frames stay in memory and are discarded after each trial. No audio file, no clip
 folder, no transcript (you see only "word errors: 1/6  STT 240 ms"). The optional results file is a small JSON of
@@ -78,23 +79,35 @@ Code: `voice/live.py` (`LiveSession`) and `voice/daemon.py` (`main`), `SpeakerSi
 loop is tested with fake devices (`voice/tests/test_live_loop.py`, `test_speaker_sink.py`); with real devices it has
 never run. Nothing is recorded: audio stays in memory; the backend keeps a conversation only after an explicit yes.
 
-1. **Start Ollama and the backend** (Terminal tab 1), as in `docs/VOICE.md` §3.5:
-   `JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$HOME/Desktop/JARVIS-Development/jarvis-config/agent.json ./run.sh`
-2. **Open the web page** `http://127.0.0.1:8001/app/` (after `cd frontend && npm run build`): the Voice panel shows
-   the daemon's state and has the **Stop listening** and **Resume listening** buttons.
-3. **Start the live daemon** (Terminal tab 2, the one that has the Microphone permission):
+1. **Make sure Ollama is running** (`ollama serve` in another tab if it is not) and nothing old is running on port
+   8001 (an older JARVIS: Ctrl-C in its terminal).
+2. **Check first, without starting anything** (Terminal, in the repository folder):
    ```bash
-   JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh --live --echo headphones
+   voice/run_stack.sh --dry-run
    ```
-   It refuses unless the permission flag is set, the pinned library from Step 1 is installed, the models are
-   present and the backend is running with voice enabled. Then it asks for `YES` and starts **muted** (microphone
-   closed). Keys, each followed by Return: Return alone = talk, `s` = Stop listening, `x` = stop speaking,
-   `r` = resume, `e` = end the conversation, `q` = quit.
+   It lists each check: Ollama reachable, the reply model installed (default `qwen3:4b-instruct-2507-q4_K_M`, the
+   fast non-reasoning model chosen in Run 7; another one with `--model NAME`), the voice models, the agent config,
+   the live library from Step 1, ports 8001 and 8000 free, and the permission flag (it reports that one as missing
+   until step 3). Fix anything marked `FAIL`.
+3. **Start everything with one command** (the Terminal that has the Microphone permission):
+   ```bash
+   JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_stack.sh --echo headphones
+   ```
+   It starts the backend on `127.0.0.1:8001` with voice and the agent switched on and the chosen model, waits until
+   it answers, prints the web address and the keys, then starts the live daemon in the same window. The daemon asks
+   for `YES` and starts **muted** (microphone closed). Keys, each followed by Return: Return alone = talk,
+   `s` = Stop listening, `x` = stop speaking, `r` = resume, `e` = end the conversation, `q` = quit. When the
+   daemon ends (`q` or Ctrl-C), the script stops the backend it started (only that one, by its process number).
+   Optional: open `http://127.0.0.1:8001/app/` (after `cd frontend && npm run build`): the Voice panel shows the
+   daemon's state and has **Stop listening** and **Resume listening**.
+   - Two separate tabs still work if you prefer them (as in Run 6): tab 1
+     `JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$HOME/Desktop/JARVIS-Development/jarvis-config/agent.json JARVIS_PRIMARY_MODEL=qwen3:4b-instruct-2507-q4_K_M ./run.sh`,
+     tab 2 `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/run_voice.sh --live --echo headphones`.
 4. **Check each item, and note what you hear and see (no recording):**
    | # | Do | Expect |
    |---|---|---|
    | a | `r` (or **Resume listening** in the page) | orange microphone dot on; the page shows `standby` |
-   | b | Return, then ask "What is the capital of Australia?" | the chime, then **only the answer** (Run 6 fix E6: the model's reasoning is never spoken; the first word comes after the model has finished reasoning, several seconds at first) |
+   | b | Return, then ask "What is the capital of Australia?" | the chime, then **only the answer**, short and plain (Run 7: voice sessions ask for one to three speakable sentences). Note the delay from the end of your question to the first spoken word (Run 7 estimate for the default model: see `docs/VOICE.md` §10) |
    | c | ask a follow-up within 8 s, without a key | an answer; then the follow-up window closes |
    | d | ask for a long answer, press `x` while it plays | silence at once; JARVIS listens again only after Return |
    | e | Return while it is speaking | it stops and listens (barge-in by push-to-talk) |
@@ -102,9 +115,9 @@ never run. Nothing is recorded: audio stays in memory; the backend keeps a conve
    | g | Return, "goodbye JARVIS", answer "yes, save it" | "Saved."; the conversation is in the page's saved list. Silence or "no" saves nothing |
    | h | Return, "open Safari" | Safari opens: the **first real use of the app launcher** (only the four allowlisted apps; anything else is refused) |
    | i | `q` (or Ctrl-C) | "Stopped."; the orange dot is off; an unsaved conversation is discarded |
-5. **Optional: the wake word.** Restart with `--activation both` (Return still works) or `--activation wake_word`,
+5. **Optional: the wake word.** Restart (`q`, then the same `voice/run_stack.sh` command) with `--activation both` (Return still works) or `--activation wake_word`,
    then say "Hey JARVIS, what time is it?". A wake only opens a listening window.
-6. **Optional: speakers instead of headphones.** Restart with `--echo speakers`. JARVIS then does not listen while
+6. **Optional: speakers instead of headphones.** Restart (`q`, then `voice/run_stack.sh`) with `--echo speakers`. JARVIS then does not listen while
    it speaks, needs a louder "Hey JARVIS" to interrupt, and ignores the room for a moment after it stops. Check
    that it never answers itself.
 7. Tell the engineer what worked and what did not: whether the chime and voice are too loud or quiet, the delay
