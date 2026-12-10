@@ -1,6 +1,6 @@
 # JARVIS architecture
 
-*Run 6 (2026-12-10), branch `run6`. This describes the code as it is, and says where something is untested.
+*Run 7 (2026-12-10), branch `run7`. This describes the code as it is, and says where something is untested.
 Details: [`P1_API.md`](P1_API.md) (HTTP API), [`VOICE.md`](VOICE.md) (voice), [`TOOLS.md`](TOOLS.md) (agent tools),
 [`DECISIONS.md`](DECISIONS.md) (why).*
 
@@ -36,7 +36,7 @@ flowchart LR
         BC["backend_client<br/>httpx, loopback only"]
     end
 
-    OLLAMA[("Ollama on 127.0.0.1:11434<br/>qwen3:4b, llama3.2:3b")]
+    OLLAMA[("Ollama on 127.0.0.1:11434<br/>qwen3:4b, llama3.2:3b;<br/>voice: qwen3:4b-instruct-2507")]
     DB[("data/jarvis.db<br/>SQLite, owner-only")]
     MODELS[("voice-models/<br/>outside the repo")]
     FILES[("~/JARVIS-Files<br/>approved folder")]
@@ -61,8 +61,9 @@ flowchart LR
 | Backend | `backend/` | `main.py` app factory; `chat_service.py` chats and sessions; `ollama_service.py` the only Ollama client |
 | Storage | `backend/storage/` | one SQLite file, WAL, `secure_delete`, verified backups, crash-safe restore |
 | Agent | `backend/agent/` | rules-first intent routing; tools up to Tier 2 only; append-only audit log with argument digests |
-| Web interface | `frontend/` | React; strict CSP; replies shown as plain text; streams with Stop and a fallback |
-| Voice daemon | `voice/` | separate process and venv; models outside the repo; talks to the backend over loopback only |
+| Web interface | `frontend/` | React; strict CSP; replies shown as plain text; streams with Stop and a fallback; Memories screen (Run 7) |
+| Voice daemon | `voice/` | separate process and venv; models outside the repo; talks to the backend over loopback only; `voice/run_stack.sh` starts backend + live daemon in one command and stops only the backend it started (Run 7) |
+| Developer tools | `tools/` | `bench_voice_models.py`: times reply models through the real backend (Run 7); not part of the running app |
 
 ## 2. One voice turn
 
@@ -95,10 +96,11 @@ sequenceDiagram
     alt a tool handles it (time, open app, approved folder)
         B-->>D: spoken result
     else a normal question
+        Note over D,B: the session was created with {"mode": "voice"} (Run 7):<br/>one style line asks for 1–3 short, plain sentences
         D->>B: POST /chat/stream (session)
         B->>O: /api/chat, stream
         O-->>B: tokens (reasoning first, then "</think>", then the answer)
-        Note over B: E6: everything is held back until "</think>"<br/>or a normal end, so reasoning is never sent
+        Note over B: E6: everything is held back until "</think>"<br/>or a normal end, so reasoning is never sent.<br/>A non-reasoning model (Run 7 voice model) is<br/>therefore released in one burst at the end
         B-->>D: SSE start, delta…, done
     end
     D->>E: speak each sentence (Kokoro)
@@ -136,7 +138,7 @@ flowchart TD
 
 - Default is **No**. Voice: silence or anything outside the "yes" allowlist is a No. Shutting the live daemon down
   ends the session and decides No (Run 6).
-- Memories are separate: only through `/memories`, never inferred.
+- Memories are separate: only through `/memories` (and the web interface's Memories screen, Run 7), never inferred.
 - Copies remain in backups and in Time Machine after deletion; see `PUBLIC_RELEASE_CHECKLIST.md` and the README's
   Privacy section.
 

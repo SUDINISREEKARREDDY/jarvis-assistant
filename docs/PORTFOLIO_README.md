@@ -1,6 +1,6 @@
 # JARVIS: a local, privacy-first assistant for macOS
 
-*A portfolio overview, written 2026-12-10 (Run 6, branch `run6`). The project README is [`../README.md`](../README.md);
+*A portfolio overview, updated 2026-12-10 (Run 7, branch `run7`). The project README is [`../README.md`](../README.md);
 this page does not replace it. Every claim below is either tested (with the test named) or marked as untested.*
 
 ## What it is
@@ -9,13 +9,16 @@ JARVIS is a personal AI assistant that runs entirely on one Mac (built and teste
 
 - **Chat** in a web interface served from `127.0.0.1:8001`, with replies streamed word by word and a Stop button.
 - **Opt-in memory:** a conversation is kept only if you say yes at the end; secrets are redacted before anything is
-  stored; separate, explicit memories you manage yourself.
+  stored; separate, explicit memories you manage yourself on a Memories screen (list, add, edit, delete with a
+  confirmation).
 - **Voice** (a separate, optional process): "Hey JARVIS" or push-to-talk, local speech-to-text, streamed spoken
   replies, barge-in and Stop. It has run on audio files only; see [Limitations](#honest-limitations).
 - **A small agent** with risk tiers: time and date, status, opening one of four allowlisted apps, and searching and
   reading text files in one approved folder. No shell, no AppleScript, nothing above Tier 2.
 
-The language model is `qwen3:4b` through [Ollama](https://ollama.com), with `llama3.2:3b` as the fallback.
+The language model is `qwen3:4b` through [Ollama](https://ollama.com), with `llama3.2:3b` as the fallback. For
+voice, Run 7 measured and recommends `qwen3:4b-instruct-2507-q4_K_M`, chosen with an environment variable
+(first answer word 1.19 s median vs 11.37 s; [`VOICE.md`](VOICE.md) §10).
 
 ## Why local and privacy-first
 
@@ -39,16 +42,19 @@ The language model is `qwen3:4b` through [Ollama](https://ollama.com), with `lla
 | Voice pipeline on audio files with the real wake, VAD, STT and TTS models | `voice/tests/` (`-m models`) |
 | Live voice loop with **fake** microphone and speaker through the real backend (Run 6) | `voice/tests/test_live_loop.py`, `test_speaker_sink.py`, `test_mic_source.py` |
 | Agent routing, tiers, approved folders, audit log | `tests/test_agent*.py`, `tests/test_voice_agent.py` |
+| Memories screen: add, edit, delete with confirmation, limits, never automatic (Run 7) | `frontend/src/__tests__/memories.test.jsx` |
+| Voice-mode sessions (short, speakable replies; style never saved) (Run 7) | `tests/test_voice_mode.py`, `voice/tests/test_backend_client.py` |
+| One-command live stack that stops only what it started (Run 7, with fakes) | `voice/tests/test_run_stack.py` |
 
-### Test counts (2026-12-10, Run 6, MEASURED)
+### Test counts (2026-12-10, Run 7, MEASURED)
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 1544 passed, 15 deselected |
-| Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 345 passed |
-| Web interface | `cd frontend && npx vitest run` | 71 passed |
+| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 1572 passed, 15 deselected |
+| Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 359 passed |
+| Web interface | `cd frontend && npx vitest run` | 86 passed |
 
-The 15 deselected backend tests are live integration tests that need Ollama. Their Run 6 result is in the run
+The 15 deselected backend tests are live integration tests that need Ollama. Their Run 7 result is in the run
 report, not here.
 
 ## Honest limitations
@@ -59,10 +65,15 @@ report, not here.
 - **Voice accuracy numbers come from synthetic audio** (text-to-speech clips), not human speakers.
 - **The wake-word model is non-commercial** (CC BY-NC-SA 4.0) and sound-alike names can trigger it (34 of 112
   near-miss clips in the Phase 0 test). A wake only opens a listening window; it cannot confirm anything.
-- **Slow first word:** `qwen3:4b` writes its reasoning even with `think: false`. JARVIS now holds that back, so the
-  first spoken or shown word arrives only after the reasoning ends. MEASURED on 5 prompts: median 14.5 s to the first
-  answer word (before the fix, the first *visible* text came in about 0.3 s, but it was reasoning, in 5 of 5).
-- A reply cut by the token limit before `</think>` can still contain reasoning (seen in 1 of 10 probe prompts).
+- **Slow first word with the default model:** `qwen3:4b` writes its reasoning even with `think: false`. JARVIS holds
+  that back, so the first word arrives only after the reasoning ends: median 11.4 s, p90 50 s (Run 7, 36 voice-mode
+  turns). The fix is to choose a non-reasoning model: `qwen3:4b-instruct-2507-q4_K_M` gives a median of 1.19 s (p90
+  2.18 s) through the same backend. The expected end of speech → first spoken word is about 2.4 s; this is DERIVED
+  from file measurements, not measured with a microphone.
+- **No sentence-by-sentence streaming yet for that model:** the reasoning hold-back releases its reply in one burst at
+  the end. Changing that needs a change to a protected file (proposal E7, not approved).
+- With `qwen3:4b`, a reply cut by the token limit before `</think>` can still contain reasoning (1 of 10 probe
+  prompts in Run 6; 11 of 72 benchmark turns in Run 7, mostly how-tos). The recommended voice model never reasons.
 - The web interface is tested in jsdom and over HTTP, not in a real browser or with a screen reader.
 - Single user, single Mac, one instance per database. Other processes of the same macOS user can read its files.
 - Unsaved chats are lost on a crash, by design. `fsync` on macOS does not flush the drive cache.
@@ -94,7 +105,9 @@ cd frontend && npm ci --ignore-scripts && npm run build && cd ..
                               # demo without a model: http://127.0.0.1:8001/app/?mock=1
 ```
 
-Voice (optional, separate environment and models): see [`VOICE.md`](VOICE.md).
+Voice (optional, separate environment and models): see [`VOICE.md`](VOICE.md). Faster replies:
+`ollama pull qwen3:4b-instruct-2507-q4_K_M`, then `JARVIS_PRIMARY_MODEL=qwen3:4b-instruct-2507-q4_K_M ./run.sh`.
+The live voice stack starts with one command, `voice/run_stack.sh` (`--dry-run` checks without starting anything).
 
 ## Licences of models and notable dependencies
 
@@ -119,6 +132,10 @@ Each point names the evidence; nothing here is claimed beyond what was tested or
   (10 of 10 probe prompts, Ollama 0.34.2). The fix holds streamed text back until the closing tag, and was chosen
   over `think: true` because that variant was slower (median 12.2 s to first content) and once returned no content
   (1 of 10). Evidence: the probe file and `tests/test_reasoning_stream.py` (45 tests, plus 9 mutants all caught).
+- **Pick the model by measuring the path users feel.** Run 7 timed 216 turns through the real backend (not Ollama
+  alone) and found that a non-reasoning model cut the first answer word from 11.4 s to 1.2 s with equal accuracy on
+  the factual prompts. It also showed that the Run 6 hold-back now limits streaming for such models. Evidence:
+  `tools/bench_voice_models.py` and its raw results.
 - **Make "no" the default and test it.** The save flow, the voice "yes" allowlist and the shutdown path all decide No
   unless you clearly say yes; tests check that nothing reaches the database otherwise.
 - **Inject the device.** The microphone and speaker take an injected opener, so the whole live loop (push-to-talk,

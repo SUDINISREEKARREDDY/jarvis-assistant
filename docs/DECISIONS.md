@@ -158,3 +158,54 @@ below was applied as an **assumption to be confirmed**.
 12. **Replies now wait for the speaker to play out** (`wait_drained`) before the follow-up window or the save-question window starts. Sinks without it (memory, null) behave exactly as before, so every existing daemon test is unchanged.
 13. **Shutdown ends the open voice session and decides No.** Shutting down is never a yes. An unsaved voice conversation is discarded instead of waiting for the idle expiry.
 14. **Half duplex (speakers) additionally drops input frames for `guard_after_sentence_s` after speaking**, measured from the state machine's own transition time.
+
+## Run 7 (2026-12-10, branch `run7`) — Product Owner answers and how they were applied
+
+### Product Owner answers (one question round at the start of Run 7, 2026-12-10 21:31 IST)
+| # | Question | Answer | How it was applied |
+|---|---|---|---|
+| 1 | Pull the fast instruct model `qwen3:4b-instruct-2507` | Yes | The exact tag does not exist in the Ollama registry ("file does not exist"). `qwen3:4b-instruct-2507-q4_K_M` (2.5 GB, the same weights as `qwen3:4b-instruct`) was pulled instead: the closest faithful reading. |
+| 2 | Start `ollama serve` (default config) if it is down | Yes | Started once; stopped by exact PID at the end of the run. |
+| 3 | Memories screen in the web interface | Yes | T3. |
+| 4 | Tier 3 notes tool | Not now | T4 skipped. |
+| 5 | Public-candidate mirror (separate clone, rewritten author, never pushed) | Yes | T5, `~/Desktop/JARVIS-Development/jarvis-public-candidate`. |
+| 6 | GitHub | Push and open the PR | `run7` pushed, PR into `run6` (stacked on PR #1). Never merged by Claude Code. |
+
+### Implementation decisions (Run 7)
+1. **The benchmark times the path the user feels.** `tools/bench_voice_models.py` drives the real backend's ASGI app
+   directly, so each SSE event is timed when it is sent. httpx's in-process transport buffers the whole response, so
+   it would have hidden the difference. Raw Ollama timings are recorded beside it.
+2. **Recommended voice model: `qwen3:4b-instruct-2507-q4_K_M`.**
+   - Measured in voice mode, 36 turns each: first answer word 1.19 s median vs 11.37 s for `qwen3:4b`.
+   - No reasoning in any reply, all factual prompts right, refusals 3/3.
+   - `llama3.2:3b` was faster (0.60 s) but invented a weather forecast once and is terser.
+   - The choice is an environment variable (`JARVIS_PRIMARY_MODEL`). The `backend/config.py` defaults are unchanged,
+     as the brief required.
+3. **`"mode": "voice"` on `POST /sessions`** (optional, `Literal["voice"]`, unknown fields still refused).
+   - It changes only the system prompt of that session: one style line at the end asks for one to three plain,
+     speakable sentences.
+   - It is stored on the in-memory session only, never in the database, the transcript or the session view.
+   - Requests without it are byte-identical to before (tested).
+   - The voice daemon always sends it.
+4. **Finding: E6 limits streaming for non-reasoning models.** The Run 6 hold-back waits for `</think>` or the end. A
+   model that never reasons never writes `</think>`, so its whole reply is released at the end. Ollama's
+   capabilities cannot tell the models apart (`/api/show` lists `thinking` for the instruct model too).
+   - A fix needs a change to the protected `backend/ollama_service.py`: proposal **E7** in the Run 7 report (an
+     explicit owner-set list of pass-through models, empty by default).
+   - It was not implemented: it is not approved.
+   - The DERIVED gain with short voice replies is small (median ≈ 0.3 s); it matters for long answers.
+5. **`voice/run_stack.sh` refuses if port 8000 is in use as well as 8001.** This follows the brief literally: 8000 is
+   never used by JARVIS, and a busy 8000 hints at another local server the owner should know about.
+6. **`run_stack.sh` identifies its backend by PID plus process start time** (`ps -o lstart=`). It stops it only if
+   both still match, with `kill -INT`, then TERM after 15 s. The command line cannot be used: `run.sh` execs Python, so
+   the command changes. The backend runs in its own process group (`set -m`), so a Ctrl-C in the terminal reaches the
+   daemon only, and the script then stops the backend itself.
+7. **`run_stack.sh` test hooks** (`JARVIS_STACK_PORT` above 18000, fake backend/daemon commands, a shorter health wait)
+   exist only so the tests can run with fakes. The default is always port 8001 and the real `run.sh` and
+   `run_voice.sh --live`.
+8. **The Memories screen never creates, changes or suggests a memory by itself.** Every change is a button press, and
+   a delete needs a confirmation. The backend's own error codes (secret detected, duplicate, limit, not found) are
+   shown in plain words. The demo mode (`?mock=1`) applies the same rules.
+9. **The public candidate uses `git filter-branch --env-filter`.** `git filter-repo` is not installed. The rewrite
+   ran in a fresh clone with `--no-hardlinks` and no remote; its backup refs were removed and garbage-collected
+   there. The real repository is unchanged.
