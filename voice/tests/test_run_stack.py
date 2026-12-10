@@ -113,7 +113,7 @@ def fake_ollama():
 
 
 FAKE_BACKEND = textwrap.dedent('''\
-    import http.server, os, signal, sys
+    import http.server, json, os, signal, sys
     state = sys.argv[1]
     def on_int(signum, frame):
         open(os.path.join(state, "backend.INT"), "w").write(str(os.getpid()))
@@ -121,7 +121,7 @@ FAKE_BACKEND = textwrap.dedent('''\
     signal.signal(signal.SIGINT, on_int)
     env = {k: os.environ.get(k, "") for k in ("JARVIS_HOST", "JARVIS_PORT", "JARVIS_VOICE_ENABLED",
            "JARVIS_AGENT_CONFIG_FILE", "JARVIS_PRIMARY_MODEL", "JARVIS_FALLBACK_MODEL")}
-    open(os.path.join(state, "backend.env"), "w").write(repr(env))
+    open(os.path.join(state, "backend.env"), "w").write(json.dumps(env))
     open(os.path.join(state, "backend.pid"), "w").write(str(os.getpid()))
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -253,7 +253,7 @@ def test_full_flow_starts_backend_runs_daemon_then_stops_the_backend_by_pid(rig)
     r = run(rig, "--echo", "headphones", "--activation", "push_to_talk")
     assert r.returncode == 0, r.stdout + r.stderr
     st = rig["state"]
-    env = eval((st / "backend.env").read_text())               # written by our fake only
+    env = json.loads((st / "backend.env").read_text())          # written by our fake only
     assert env == {"JARVIS_HOST": "127.0.0.1", "JARVIS_PORT": str(rig["port"]), "JARVIS_VOICE_ENABLED": "true",
                    "JARVIS_AGENT_CONFIG_FILE": rig["env"]["JARVIS_AGENT_CONFIG_FILE"],
                    "JARVIS_PRIMARY_MODEL": MODEL, "JARVIS_FALLBACK_MODEL": ""}
@@ -275,7 +275,7 @@ def test_model_override_and_fallback(rig):
     finally:
         _Ollama.models = [MODEL]
     assert r.returncode == 0, r.stdout + r.stderr
-    env = eval((rig["state"] / "backend.env").read_text())
+    env = json.loads((rig["state"] / "backend.env").read_text())
     assert env["JARVIS_PRIMARY_MODEL"] == "llama3.2:3b" and env["JARVIS_FALLBACK_MODEL"] == "qwen3:4b"
 
 
