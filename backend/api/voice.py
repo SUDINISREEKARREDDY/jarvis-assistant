@@ -315,7 +315,10 @@ async def agent(request: Request) -> Dict[str, Any]:
 
     ctx = ToolContext(request_id=getattr(request.state, "request_id", "-"),
                       extra={"status": status, "specs": orch.registry.specs()})
-    reply = await orch.handle(text, ctx)
+    try:
+        reply = await orch.handle(text, ctx)
+    except AuditUnavailable:                       # no audit, no action (already logged by type)
+        raise _err(503, "agent_unavailable", "The agent is unavailable (see the server log).") from None
     log.info("voice agent kind=%s code=%s", reply.kind, reply.code)
     if reply.kind == "control":
         return {"kind": "control", "name": reply.command}

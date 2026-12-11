@@ -3,7 +3,8 @@
 * Only tools registered in code exist; there is no dynamic loading. The enabled set is a subset (config).
 * Every call: the tool must exist (else ``unknown_tool``) and be enabled (else ``tool_not_enabled``); the
   arguments must match the tool's schema exactly (else ``invalid_arguments``); the call has a timeout and
-  the spoken output is capped; every call — refused or not — is written to the audit log (digest only).
+  the spoken output is capped; every call — refused or not — is written to the audit log (digest only). If the
+  audit log cannot be written, no tool runs.
 * Tiers: 0 read-only, 1 low-risk reversible, 2 approved-folder search/read, 3 modifying (confirmation by voice
   or UI), 4 destructive/sensitive (voice AND UI every time). Tier X capabilities do not exist.
 """
@@ -131,6 +132,7 @@ class Registry:
         try:
             spec, clean = self.check(name, args)
             tier = spec.risk_tier
+            self.audit.ensure_writable()               # no audit, no action: raises AuditUnavailable (Run 8, W2)
             try:
                 result = await asyncio.wait_for(spec.func(clean, ctx), timeout=spec.timeout_s)
             except asyncio.TimeoutError:

@@ -255,3 +255,10 @@ def test_backend_client_sends_the_token_only_to_voice_routes():
     for line in src.splitlines():
         if "voice=True" in line:
             assert '"/voice/' in line, line
+
+
+def test_no_module_configures_the_root_logger():
+    """Run 8: a root handler at INFO prints httpx's request lines, whose URLs hold session ids."""
+    for p in daemon_files():
+        src = p.read_text()
+        assert "basicConfig(" not in src and not re.search(r"getLogger\(\s*\)", src), p.name

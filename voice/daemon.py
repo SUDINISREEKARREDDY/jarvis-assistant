@@ -504,6 +504,20 @@ class VoiceDaemon:
             self._clear_buffers()
 
 
+def configure_logging(level: str) -> None:
+    """One stderr handler on JARVIS's own ``jarvis.voice`` logger (idempotent), never on the root logger: httpx logs
+    every request URL at INFO, and those URLs hold session ids (Run 8, W2). Other libraries keep Python's default
+    (warnings only)."""
+    root = logging.getLogger("jarvis.voice")
+    root.setLevel(level)
+    if not any(getattr(h, "_jarvis", False) for h in root.handlers):
+        handler = logging.StreamHandler()
+        handler._jarvis = True  # type: ignore[attr-defined]
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+        root.addHandler(handler)
+    root.propagate = False
+
+
 def main(argv: Optional[List[str]] = None) -> int:          # pragma: no cover - live use needs the PO's session
     """Live entry point (``voice/run_voice.sh --live``, Run 6). Refuses unless ``voice.live.preflight`` passes
     (JARVIS_VOICE_ALLOW_MICROPHONE=1, the pinned live library, the models, the backend's voice token) AND the
@@ -528,7 +542,7 @@ def main(argv: Optional[List[str]] = None) -> int:          # pragma: no cover -
     if args.activation:
         overrides["activation"] = args.activation
     cfg = load_config(**overrides)
-    logging.basicConfig(level=cfg.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging(cfg.log_level)
     token_path = cfg.token_file or default_token_path()
     problems = preflight(cfg, token_reader=lambda: read_token(token_path),
                          models_check=lambda: check(cfg.models, quick=True))

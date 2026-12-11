@@ -60,7 +60,7 @@ class AuditLog:
         finally:
             os.close(dfd)
 
-    def _append(self, line: str) -> None:
+    def _open(self) -> int:
         dfd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fd = os.open(FILE_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
@@ -70,6 +70,25 @@ class AuditLog:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
                 raise AuditUnavailable("audit file must be a regular owner-only file")
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    def ensure_writable(self) -> None:
+        """Raise ``AuditUnavailable`` if a line could not be appended now (nothing is written). The registry calls
+        this BEFORE a tool runs, so an action never happens without the audit log being available (Run 8, W2)."""
+        if self.directory is None:
+            return
+        try:
+            os.close(self._open())
+        except (OSError, AuditUnavailable) as e:
+            log.error("audit log unavailable type=%s; the tool was not run", type(e).__name__)
+            raise AuditUnavailable("audit log unavailable") from None
+
+    def _append(self, line: str) -> None:
+        fd = self._open()
+        try:
             data = (line + "\n").encode("utf-8")
             if os.write(fd, data) != len(data):
                 raise AuditUnavailable("short write")

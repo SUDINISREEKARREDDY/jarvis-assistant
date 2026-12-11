@@ -255,3 +255,10 @@ exceptions are as they were.
    backups) stays included on purpose. Time Machine snapshots taken before that moment may still hold older copies;
    only the owner can remove them, in Time Machine. No setting or backup was changed
    (`PUBLIC_RELEASE_CHECKLIST.md` §6).
+9. **W2: no audit log, no action.** The registry checks that the audit file can be opened for appending before it runs
+   any tool. If it cannot, nothing runs and `/voice/agent` answers `503 agent_unavailable`; the daemon then treats the words
+   as an ordinary question to the model. Before, the line was written only after the action.
+10. **W2: the live daemon logs through the `jarvis.voice` logger only**, never the root logger, because `httpx` prints
+    request URLs (which hold session ids) at INFO.
+11. **W2: SEC-01…SEC-22 stay unverified by number.** Their text is only in `rc3-work`, which must not be read.
+    `docs/SECURITY_EVIDENCE.md` says so first and maps the rules whose text is available.
