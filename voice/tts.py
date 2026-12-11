@@ -147,6 +147,9 @@ class SentenceSplitter:
         return split_sentences(rest) if rest.strip() else []
 
 
+RETRY_SPEEDS = (1.0, 0.85, 0.75, 0.65)
+
+
 class KokoroTTS:
     name = "kokoro-82m-int8"
 
@@ -161,8 +164,18 @@ class KokoroTTS:
         self.voice, self.speed = voice, speed
 
     def synth(self, sentence: str) -> Tuple[np.ndarray, int]:
-        audio, sr = self._k.create(sentence, voice=self.voice, speed=self.speed, lang="en-us")
-        return np.asarray(audio, dtype=np.float32), int(sr)
+        """Run 8: for some voices the int8 model returns only NaN for one-word sentences ("Yes."), which kokoro-onnx
+        turns into a ValueError. Speaking slower avoids it. (Adding a pause such as "..." also did, but the voice
+        then said extra words, so the text is never changed.)"""
+        for factor in RETRY_SPEEDS:
+            try:
+                audio, sr = self._k.create(sentence, voice=self.voice, speed=self.speed * factor, lang="en-us")
+            except ValueError:
+                continue
+            audio = np.asarray(audio, dtype=np.float32)
+            if audio.size and np.isfinite(audio).all():
+                return audio, int(sr)
+        raise RuntimeError("no usable audio from kokoro")        # never the sentence
 
 
 class SayTTS:

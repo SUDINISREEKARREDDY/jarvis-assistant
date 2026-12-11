@@ -188,13 +188,13 @@ async def test_the_whole_live_loop_with_fake_devices(tmp_path):
         # push-to-talk → listen → streamed reply → spoken through the speaker → follow-up
         rig.ollama.replies = [["Two plus two ", "is four."]]
         await key(rig, "")
-        await say(rig, "what is two plus two")
+        await say(rig, "tell me about two plus two")
         await until(lambda: rig.d.sm.state == State.FOLLOW_UP)
         assert rig.tts.spoken == ["Two plus two is four."]
         assert rig.device.loud_blocks > 0 and rig.speaker.pending_seconds == 0.0   # it really played out
         sid = rig.d.session_id
         view = (await rig.page.get(f"/sessions/{sid}")).json()
-        assert [m["content"] for m in view["messages"]] == ["what is two plus two", "Two plus two is four."]
+        assert [m["content"] for m in view["messages"]] == ["tell me about two plus two", "Two plus two is four."]
 
         # barge-in by key while a long sentence is playing: the queued audio is dropped at once
         rig.tts.seconds = 5.0

@@ -280,3 +280,18 @@ exceptions are as they were.
 17. **Proposal (NOT applied): ask the save question when a voice session is full.** At 200 turns the backend answers
     `session_full` and the daemon starts a new session without asking about the old one, which is then never saved. That
     is the private default, but the owner is not told. Asking needs a decision on the wording and the moment.
+18. **W4: Kokoro retries a short sentence at a slower speed.** For some voices (`af_alloy`, `bf_emma`) the int8 model
+    returns only NaN for one-word sentences, which raised an error and lost the reply. The default voice `af_heart`
+    never did (372 of 372 calls fine). `voice/tts.py` now tries 1.0, 0.85, 0.75 and 0.65 times the speed. The text
+    is never changed: adding "..." also helped, but the voice then said extra words.
+19. **W5: no Activity screen.** No API that the page can read holds tool activity, so nothing was built.
+    `docs/ACTIVITY_VIEW_PROPOSAL.md` describes a read-only `GET /voice/activity`. It leaves out the argument digest, because
+    a hash of a short argument can be guessed.
+20. **Finding: the Kokoro path depends on GPL-3.0 software** (`phonemizer` and the eSpeak NG library, installed with
+    `kokoro-onnx`). Piper was rejected partly for its GPL licence (D3), so the owner should know this. It does not affect
+    private use or the licence of JARVIS's own code; it matters only if an app is shipped with these inside.
+21. **W4 → W1: numbers written as words reach the calculator.** In the synthetic audio test Parakeet mostly wrote
+    "seventeen times twenty-three", and the W1 rules accept digits only, so 77 of 342 transcripts of three spoken sums and
+    conversions reached a tool. With the second look at number words it is 269 of 342; the rest were misheard. Three voice tests used "what
+    is two plus two" as a question for the model. Their question is now "tell me about two plus two"; their checks are
+    unchanged.

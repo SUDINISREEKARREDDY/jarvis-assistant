@@ -178,6 +178,45 @@ rule(rf"read(?: me)? (?:the )?(?:file |document |note )?(?P<path>[^\s/][^\x00]{{
      "read_approved_document", lambda m: {"root": m.group("root"), "path": m.group("path")})
 
 
+# Run 8 (W4 finding): the speech recogniser often writes numbers as words ("seventeen times twenty-three"). Only when no
+# rule matched are whole, unambiguous number phrases turned into digits, and then ONLY the two arithmetic tools are tried.
+_ONE = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+_TEEN = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_SMALL = {**{w: i for i, w in enumerate(_ONE + _TEEN)}, **{w: 20 + 10 * i for i, w in enumerate(_TENS)}}
+_SCALE = {"million": 10 ** 6, "thousand": 1000}
+_GAP, _DIG = r"(?:-| +)", "(?:" + "|".join(_ONE[1:]) + ")"
+_SUB = rf"(?:(?:{'|'.join(_TENS)})(?:{_GAP}{_DIG})?|{'|'.join(_TEEN)}|{_DIG})"                     # 1 to 99
+_GROUP = rf"(?:(?:a|{_DIG}){_GAP}hundred(?:{_GAP}(?:and{_GAP})?{_SUB})?|{_SUB})"                    # 1 to 999
+_WHOLE = re.compile(rf"(?:zero|(?:(?:a|{_GROUP}){_GAP}million(?:{_GAP}(?:and{_GAP})?(?={_GROUP})|$))?"
+                    rf"(?:(?:a|{_GROUP}){_GAP}thousand(?:{_GAP}(?:and{_GAP})?(?={_GROUP})|$))?(?:{_GROUP})?)")
+_NUMBER_WORD = "|".join([*_SMALL, "hundred", "thousand", "million"])
+_NUMBER_RUN = re.compile(rf"\b(?:a{_GAP}(?=hundred|thousand|million))?(?:{_NUMBER_WORD})\b"
+                         rf"(?:{_GAP}(?:and{_GAP})?(?:a{_GAP}(?=hundred|thousand))?(?:{_NUMBER_WORD})\b)*"
+                         rf"(?:{_GAP}point(?:{_GAP}(?:{'|'.join(_ONE)})\b)+)?", re.I)
+_SPOKEN_NUMBER_TOOLS = ("convert_units", "calculate")
+
+
+def _digits(m: re.Match) -> str:
+    """The number in digits, or the words unchanged if they are not exactly one number ("seventeen twenty two")."""
+    whole, _, fraction = re.sub(r"[- ]+", " ", m.group(0).lower()).partition(" point ")
+    if not _WHOLE.fullmatch(whole):
+        return m.group(0)
+    total = part = 0
+    for w in whole.split():
+        if w in _SCALE:
+            total, part = total + (part or 1) * _SCALE[w], 0
+        elif w == "hundred":
+            part = (part or 1) * 100
+        elif w not in ("a", "and"):
+            part += _SMALL[w]
+    return str(total + part) + ("." + "".join(str(_SMALL[w]) for w in fraction.split()) if fraction else "")
+
+
+def spoken_numbers(text: str) -> str:
+    return _NUMBER_RUN.sub(_digits, text)
+
+
 class RuleRouter:
     def route(self, text: str) -> Intent:
         c = control_normalise(text)
@@ -191,4 +230,12 @@ class RuleRouter:
             m = pat.fullmatch(t)
             if m:
                 return Intent("tool", tool, args(m), rule=f"rule:{tool}")
+        digits = spoken_numbers(t)
+        for variant in (digits, re.sub(r"\bminus (?=\d)", "-", digits, flags=re.I)):
+            if variant == t:
+                continue
+            for pat, tool, args in TOOL_RULES:
+                m = pat.fullmatch(variant) if tool in _SPOKEN_NUMBER_TOOLS else None
+                if m:
+                    return Intent("tool", tool, args(m), rule=f"rule:{tool}")
         return Intent("chat", rule="none")

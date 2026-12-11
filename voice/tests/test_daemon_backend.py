@@ -117,14 +117,14 @@ async def test_conversation_saved_after_spoken_yes(tmp_path):
     async with stack(tmp_path) as (app, ollama, d, page):
         await d.control("resume", "ui")
         ollama.replies = [["Four", ", obviously."], ["Six."]]
-        await say(d, "what is two plus two")
+        await say(d, "tell me about two plus two")
         await settle(d)
         await say(d, "and three plus three", wake=False)
         await settle(d)
         assert d.tts.spoken == ["Four, obviously.", "Six."]
         sid = d.session_id
         view = (await page.get(f"/sessions/{sid}")).json()
-        assert [m["content"] for m in view["messages"]] == ["what is two plus two", "Four, obviously.",
+        assert [m["content"] for m in view["messages"]] == ["tell me about two plus two", "Four, obviously.",
                                                             "and three plus three", "Six."]
         assert ollama.requests[0]["stream"] is True
         # Run 7: the daemon's session is in voice mode: the speakable style line ends the system prompt
@@ -132,7 +132,7 @@ async def test_conversation_saved_after_spoken_yes(tmp_path):
         from backend.ollama_service import SYSTEM_PROMPT
         assert [r["messages"][0]["content"] for r in ollama.requests] == [SYSTEM_PROMPT + VOICE_STYLE] * 2
         assert [m["content"] for m in ollama.requests[1]["messages"][1:]] == [
-            "what is two plus two", "Four, obviously.", "and three plus three"]
+            "tell me about two plus two", "Four, obviously.", "and three plus three"]
         await say(d, "goodbye JARVIS", wake=False)
         await settle(d)
         assert d.sm.state == State.AWAITING_CONFIRMATION

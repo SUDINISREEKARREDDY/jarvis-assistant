@@ -125,6 +125,10 @@ without `enabled_tools`, like the owner's, enables them).
   The router turns spoken words into operators: times, x, multiplied by, divided by, over, plus, minus, to the power
   of, squared, cubed, mod; the whole utterance may contain only digits, operators and those words, so "what is 12 times
   my age" stays chat.
+- **Numbers written as words** (added after the Run 8 audio test, where the recogniser wrote "seventeen times twenty-three"
+  in most cases): if no rule matches, whole number phrases up to the millions and decimals ("three point five") become
+  digits and only `calculate` and `convert_units` are tried again. Unclear phrases ("seventeen twenty two") are left alone
+  and go to the model. No other tool ever sees the changed text (`tests/test_agent_spoken_numbers.py`).
 - **`convert_units`**: a fixed table, no currency. Length (mm, cm, m, km, inch, foot, yard, mile), mass (mg, g, kg,
   tonne, ounce, pound, stone), temperature (Celsius, Fahrenheit, kelvin; below absolute zero refused), volume (ml,
   litre, teaspoon, tablespoon, US cup, US fluid ounce, US gallon, imperial gallon), speed (m/s, km/h, mph, knot).

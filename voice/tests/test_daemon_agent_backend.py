@@ -90,7 +90,7 @@ async def test_voice_tool_turns_end_to_end(tmp_path):
 async def test_ordinary_questions_still_stream_from_the_model(tmp_path):
     async with stack(tmp_path) as (app, ollama, d, launches, base):
         ollama.replies.append(["Two plus two ", "is four."])
-        await say(d, "What is two plus two?")
+        await say(d, "Tell me about two plus two.")
         await settle(d)
         assert d.tts.spoken == ["Two plus two is four."] and len(ollama.requests) == 1
         assert d.session_id is not None and launches == [] and d.sm.state == State.FOLLOW_UP
