@@ -57,6 +57,7 @@ class Action(str, Enum):
 
 
 STOP_SOURCES = ("ui", "hotkey", "voice", "api")
+HISTORY_MAX = 200                                  # transitions kept for diagnosis
 RESUME_SOURCES = ("ui", "hotkey")                 # never "voice" (plan §4.1)
 BARGE_SOURCES = ("wake", "ui", "hotkey", "voice")
 
@@ -125,6 +126,8 @@ class VoiceStateMachine:
         self.state = target
         self.entered_at = self.clock()
         self.history.append(Transition(self.entered_at, src, target, reason))
+        if len(self.history) > HISTORY_MAX:                # bounded: the daemon may run for days (Run 8, W3)
+            del self.history[:-HISTORY_MAX]
         if target != State.AWAITING_CONFIRMATION:
             self.confirmation_kind = None
         if self.on_change is not None:

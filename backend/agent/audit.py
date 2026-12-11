@@ -20,6 +20,7 @@ from backend.secret_scanner import redact
 
 log = logging.getLogger("jarvis.agent")
 FILE_NAME = "audit.jsonl"
+MEMORY_MAX = 1000                        # lines also kept in memory; the file keeps every line (Run 8, W3)
 
 
 def args_digest(args: Any) -> str:
@@ -105,6 +106,7 @@ class AuditLog:
         if summary is not None and tier is not None and tier >= 3:
             entry["summary"] = redact(summary)[0][:200]
         self.memory.append(entry)
+        del self.memory[:-MEMORY_MAX]
         if self.directory is not None:
             try:
                 self._append(json.dumps(entry, separators=(",", ":")))

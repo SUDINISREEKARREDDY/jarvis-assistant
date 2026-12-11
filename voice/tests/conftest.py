@@ -49,11 +49,22 @@ _BLOCKER = _BlockInputLibs()
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "models: loads real voice models and reads the Phase 0 clips (heavy)")
+    config.addinivalue_line("markers", "slow: long soak and fuzz runs (Run 8); deselected unless -m names 'slow'")
     if _BLOCKER not in sys.meta_path:
         sys.meta_path.insert(0, _BLOCKER)
     for lib in BLOCKED_INPUT_LIBS:
         if lib in sys.modules:         # pragma: no cover - would mean something imported one already
             raise RuntimeError(f"{lib} was imported before the tests started")
+
+
+def pytest_collection_modifyitems(config, items):
+    """``slow`` tests run only when the -m expression names them: ``-m slow``."""
+    if "slow" in (config.option.markexpr or ""):
+        return
+    slow = [i for i in items if i.get_closest_marker("slow")]
+    if slow:
+        config.hook.pytest_deselected(items=slow)
+        items[:] = [i for i in items if not i.get_closest_marker("slow")]
 
 
 @pytest.fixture(autouse=True)

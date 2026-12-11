@@ -13,7 +13,7 @@ import time
 import pytest
 
 from backend.agent import tools_local
-from backend.agent.audit import AuditLog
+from backend.agent.audit import FILE_NAME, MEMORY_MAX, AuditLog
 from backend.agent.orchestrator import Orchestrator
 from backend.agent.registry import Registry, ToolContext
 from backend.agent.router import RuleRouter
@@ -316,3 +316,11 @@ def test_exponent_bound_applies_to_every_base(expr):
     with pytest.raises(CalcError) as e:
         evaluate(expr)
     assert e.value.reason == "too_large"
+
+
+def test_audit_memory_is_bounded_and_the_file_keeps_every_line(tmp_path):
+    audit = AuditLog(str(tmp_path / "audit"))
+    for i in range(MEMORY_MAX + 5):
+        audit.record(request_id=f"r{i}", tool="get_time", tier=0, args={}, result_code="ok", duration_ms=1)
+    assert len(audit.memory) == MEMORY_MAX and audit.memory[-1]["request_id"] == f"r{MEMORY_MAX + 4}"
+    assert len((tmp_path / "audit" / FILE_NAME).read_text().splitlines()) == MEMORY_MAX + 5

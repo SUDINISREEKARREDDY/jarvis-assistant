@@ -262,3 +262,21 @@ exceptions are as they were.
     request URLs (which hold session ids) at INFO.
 11. **W2: SEC-01…SEC-22 stay unverified by number.** Their text is only in `rc3-work`, which must not be read.
     `docs/SECURITY_EVIDENCE.md` says so first and maps the rules whose text is available.
+12. **W3: long soak and fuzz runs are opt-in.** `soak/` (backend) and `voice/tests/` (voice) mark them `slow`; without
+    `-m slow` they are deselected. The backend ones sit outside `tests/` because `pytest.ini` and `tests/conftest.py` are
+    protected. Short versions with the same code run in every normal suite.
+13. **W3: an unexpected failure ends a voice turn, never the daemon.** A speech-recognition error counts as "I didn't
+    catch that". A speech-output error cancels the backend turn (a reply nobody heard is not kept) and returns to
+    standby through the error state. A failure while the save question is being asked counts as **No**.
+14. **W3: diagnostic lists are bounded** (state history and latencies 200 entries, audit lines in memory 1,000). The
+    audit file still keeps every line.
+15. **W3: the E7 filter finds tags on the original text.** An index found in `text.lower()` is wrong after `İ`
+    (U+0130), whose lower case is two characters; the live view then lost letters. The saved reply was always right and no
+    reasoning was shown. The E7 file is in scope for this fix; nothing else in it changed.
+16. **Proposal E8 (protected file, NOT applied): split Ollama's stream at `\n` only.** `_stream_once` in
+    `backend/ollama_service.py` uses httpx's `aiter_lines()`, which also splits at a raw U+0085, U+2028 or U+2029. A
+    reply holding one of them unescaped would end as `ollama_bad_response`. Reproduced with httpx's line decoder; not seen
+    from a real Ollama. Fix: the same small line reader as `voice/backend_client.py::_sse_lines`, plus its test.
+17. **Proposal (NOT applied): ask the save question when a voice session is full.** At 200 turns the backend answers
+    `session_full` and the daemon starts a new session without asking about the old one, which is then never saved. That
+    is the private default, but the owner is not told. Asking needs a decision on the wording and the moment.

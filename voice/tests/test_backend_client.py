@@ -174,3 +174,33 @@ def test_read_token_rules(tmp_path):
     os.chmod(big, 0o600)
     with pytest.raises(PermissionError):
         read_token(str(big))
+
+
+@pytest.mark.parametrize("odd", [" ", " ", "\x85", "  ", "\xe9…\U0001f600"])
+@pytest.mark.parametrize("size", [1, 2, 3, 1000])
+async def test_stream_keeps_unicode_line_separators_inside_a_reply(odd, size):
+    """Run 8 (found by fuzzing): U+2028, U+2029 and U+0085 are text inside JSON, not line ends."""
+    text = f"one{odd}two"
+    raw = ("event: delta\ndata: " + json.dumps({"text": text}, ensure_ascii=False) + "\n\n"
+           "event: done\r\ndata: " + json.dumps({"response": text}, ensure_ascii=False) + "\r\n\r\n").encode()
+
+    def handler(request):
+        async def body():
+            for i in range(0, len(raw), size):
+                yield raw[i:i + size]
+        return httpx.Response(200, content=body())
+    c = BackendClient("http://127.0.0.1:8001", transport=httpx.MockTransport(handler))
+    got = [ev async for ev in c.chat_stream("0" * 32, "x")]
+    await c.aclose()
+    assert got == [("delta", {"text": text}), ("done", {"response": text})]
+
+
+@pytest.mark.parametrize("value", ["1", "null", "[]", '"text"', "true"])
+async def test_stream_data_that_is_not_an_object_is_a_bad_response(value):
+    c = BackendClient("http://127.0.0.1:8001", transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=f"event: delta\ndata: {value}\n\n".encode())))
+    with pytest.raises(BackendError) as e:
+        async for _ in c.chat_stream("0" * 32, "x"):
+            raise AssertionError("nothing may be delivered")
+    await c.aclose()
+    assert e.value.code == "bad_response"

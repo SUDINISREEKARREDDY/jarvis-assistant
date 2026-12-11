@@ -213,17 +213,22 @@ def strip_reasoning(text: str) -> str:
 
 
 _OPEN, _CLOSE = "<think>", "</think>"
+# The filter finds tags with the same IGNORECASE matching as ``strip_reasoning`` and on the ORIGINAL text: an index
+# found in ``s.lower()`` is wrong when a letter before it changes length (U+0130 does; Run 8, found by fuzzing).
+_OPEN_ANY_RE = re.compile(r"<think>", re.IGNORECASE)
+_PARTIAL_TAG_RE = re.compile(r"</?(?:t(?:h(?:i(?:nk?)?)?)?)?\Z", re.IGNORECASE)
+_PARTIAL_OPEN_RE = re.compile(r"<(?:t(?:h(?:i(?:nk?)?)?)?)?\Z", re.IGNORECASE)
 
 
 def _tag_prefix_at(s: str) -> int:
     """Index where a possible, still incomplete ``<think>``/``</think>`` tag starts at the end of ``s``
     (case-insensitive), or ``len(s)`` if the end of ``s`` cannot be the start of a tag."""
-    low = s.lower()
-    for i in range(max(0, len(s) - len(_CLOSE) + 1), len(s)):
-        tail = low[i:]
-        if _OPEN.startswith(tail) or _CLOSE.startswith(tail):
-            return i
-    return len(s)
+    m = _PARTIAL_TAG_RE.search(s, max(0, len(s) - len(_CLOSE) + 1))
+    return m.start() if m else len(s)
+
+
+def _at(m: "Optional[re.Match[str]]") -> int:
+    return m.start() if m else -1
 
 
 class _ThinkFilter:
@@ -264,7 +269,7 @@ class _ThinkFilter:
             self._held.append(s)
             scan_from = max(0, len(self._buf) - len(_CLOSE) + 1)
             self._buf += s
-            idx = self._buf.lower().find(_CLOSE, scan_from)
+            idx = _at(_CLOSE_TAG_RE.search(self._buf, scan_from))
             if idx < 0:
                 return ""
             self._held, self._buf, self._state = [], self._buf[idx + len(_CLOSE):], "start"
@@ -275,26 +280,25 @@ class _ThinkFilter:
     def _run(self) -> str:
         out: List[str] = []
         while True:
-            low = self._buf.lower()
             if self._state == "start":
                 head = self._buf.lstrip()
-                if not head or (len(head) < len(_OPEN) and _OPEN.startswith(head.lower())):
+                if not head or _PARTIAL_OPEN_RE.match(head):
                     self._buf = head
                     break                                     # maybe the start of a tag: wait
-                if head.lower().startswith(_OPEN):
+                if _OPEN_ANY_RE.match(head):
                     self._buf, self._state = head[len(_OPEN):], "think_lead"
                     continue
                 self._buf, self._state = head, "text"
                 continue
             if self._state in ("think_lead", "think_mid"):
-                idx = low.find(_CLOSE)
+                idx = _at(_CLOSE_TAG_RE.search(self._buf))
                 if idx < 0:
                     break
                 self._buf = self._buf[idx + len(_CLOSE):]
                 self._state = "start" if self._state == "think_lead" else "text"
                 continue
             # text
-            i_open, i_close = low.find(_OPEN), low.find(_CLOSE)
+            i_open, i_close = _at(_OPEN_ANY_RE.search(self._buf)), _at(_CLOSE_TAG_RE.search(self._buf))
             if i_close >= 0 and (i_open < 0 or i_close < i_open):
                 # stray closing tag: strip_reasoning keeps only what follows it; drop what is still held
                 self._buf, self._ws, self._state = self._buf[i_close + len(_CLOSE):], "", "start"

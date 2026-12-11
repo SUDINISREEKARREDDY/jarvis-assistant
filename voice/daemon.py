@@ -51,6 +51,7 @@ _BUSY = {"session_busy", "busy", "conversation_busy", "too_many_sessions", "voic
 _MODEL = {"ollama_unavailable", "ollama_timeout", "ollama_error", "ollama_bad_response", "model_not_found",
           "context_overflow"}
 _RESTART = {"session_not_found", "session_ended", "session_full"}
+LATENCIES_MAX = 200                    # replies whose latency is kept
 SEED_CHUNKS = 10                       # ~320 ms of audio before the detected speech start
 
 
@@ -121,7 +122,10 @@ class VoiceDaemon:
             elif a == Action.CANCEL_TURN:
                 await self._cancel_turn()
             elif a == Action.PLAY_CHIME:
-                self.sink.play(chime(), 24000)
+                try:
+                    self.sink.play(chime(), 24000)
+                except Exception as e:                       # a broken speaker must not end the daemon
+                    log.warning("chime failed type=%s", type(e).__name__)
             elif a == Action.SAY_NOT_CAUGHT:
                 self.counters["not_caught"] += 1
                 await self._say_fixed("not_caught")
@@ -257,6 +261,9 @@ class VoiceDaemon:
         except asyncio.TimeoutError:
             log.warning("transcription timed out")
             return "", None
+        except Exception as e:                               # type only, never the message; "I didn't catch that"
+            log.error("transcription failed type=%s", type(e).__name__)
+            return "", None
         words = filter_transcript(tr.text, tr.confidence, level, min_confidence=self.cfg.stt_min_confidence)
         return words, tr.confidence
 
@@ -330,7 +337,17 @@ class VoiceDaemon:
             await self._chat_turn(words)
 
     def _start_turn(self, coro: Awaitable[None]) -> None:
-        self._turn = asyncio.ensure_future(coro)
+        self._turn = asyncio.ensure_future(self._guarded(coro))
+
+    async def _guarded(self, coro: Awaitable[None]) -> None:
+        """Run 8: an unexpected failure in a turn (speech output, the speaker) ends that turn, not the daemon: the
+        backend turn is cancelled (an unheard reply is not kept), then error -> standby. Type only in the log."""
+        try:
+            await coro
+        except Exception as e:
+            log.error("turn failed type=%s", type(e).__name__)
+            await self._cancel_turn()
+            await self._fail("speech_failed")
 
     async def wait_turn(self) -> None:
         t = self._turn
@@ -349,6 +366,7 @@ class VoiceDaemon:
                 await self.apply(self.sm.reply_started())
                 if self._speech_end_at is not None:
                     self.latencies.append({"end_of_speech_to_first_audio_s": round(self.perf() - self._speech_end_at, 3)})
+                    del self.latencies[:-LATENCIES_MAX]      # bounded: the daemon may run for days
                     self._speech_end_at = None
             if self.sm.state != State.SPEAKING:
                 return False
@@ -358,7 +376,11 @@ class VoiceDaemon:
         return True
 
     async def _say_fixed(self, key: str) -> None:
-        await self._speak(SPOKEN[key], reply=False)
+        """A short notice. If it cannot be spoken, the conversation goes on without it."""
+        try:
+            await self._speak(SPOKEN[key], reply=False)
+        except Exception as e:
+            log.error("notice not spoken type=%s", type(e).__name__)
 
     async def _fixed_reply(self, sentence: str) -> None:
         if await self._speak(sentence, reply=True):
@@ -419,11 +441,9 @@ class VoiceDaemon:
                 return
             if self.sm.state == State.THINKING:
                 await self.apply(self.sm.reply_started())
+            spoken = False                                   # not asked aloud (barge-in, Stop, a failure) = No
             try:
                 spoken = await self._speak(str(r["question"]), reply=False)
-            except asyncio.CancelledError:
-                spoken = False                               # barge-in / Stop while asking: that is a No
-                raise
             finally:
                 if not spoken or self.sm.state == State.MUTED:
                     await asyncio.shield(self._decide(False, speak=False))

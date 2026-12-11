@@ -58,6 +58,19 @@ def _code_of(response: httpx.Response) -> str:
     return code if isinstance(code, str) and _CODE_RE.match(code) else f"http_{response.status_code}"
 
 
+async def _sse_lines(chunks: AsyncIterator[bytes]) -> AsyncIterator[str]:
+    """Lines of an event stream, split at ``\\n`` only (a trailing ``\\r`` is dropped). httpx's ``aiter_lines`` also
+    splits at U+2028, U+2029 and U+0085, which are ordinary characters inside a JSON string: a reply holding one of
+    them used to end as ``bad_response`` (Run 8, W3 fuzzing). Decoding whole lines keeps split characters intact."""
+    buf = b""
+    async for chunk in chunks:
+        *lines, buf = (buf + chunk).split(b"\n")
+        for line in lines:
+            yield line.removesuffix(b"\r").decode("utf-8", "replace")
+    if buf:
+        yield buf.removesuffix(b"\r").decode("utf-8", "replace")
+
+
 class BackendClient:
     def __init__(self, base_url: str, *, token: Optional[str] = None, timeout_s: float = 200.0,
                  transport: Optional[httpx.AsyncBaseTransport] = None) -> None:
@@ -108,7 +121,7 @@ class BackendClient:
                     await r.aread()
                     raise BackendError(r.status_code, _code_of(r))
                 event: Optional[str] = None
-                async for line in r.aiter_lines():
+                async for line in _sse_lines(r.aiter_bytes()):
                     if line.startswith("event: "):
                         event = line[7:]
                     elif line.startswith("data: ") and event is not None:
@@ -116,6 +129,8 @@ class BackendClient:
                             data = json.loads(line[6:])
                         except ValueError:
                             raise BackendError(200, "bad_response") from None
+                        if not isinstance(data, dict):
+                            raise BackendError(200, "bad_response")
                         yield event, data
                         if event in ("done", "error", "cancelled"):
                             return
