@@ -248,3 +248,10 @@ exceptions are as they were.
    `text <think>…</think> text` is shown live without the text before the block, because the hold-back treats all
    text before the first `</think>` as reasoning. The `done` reply and the saved transcript (`strip_reasoning`) keep
    it. Pinned in `tests/test_stream_passthrough.py`.
+8. **U2 Time Machine: exactly one folder excluded.** `tmutil isexcluded ~/Desktop/JARVIS-Development/jarvis-mvp/data`
+   was `[Included]`; `tmutil addexclusion` on that folder (sticky, no `-p`, no sudo) made it `[Excluded]` at
+   2026-12-11 21:09 IST. Why: saved conversations and memories are opt-in and must be deletable for real; JARVIS has
+   its own verified, crash-safe backups in `data/backups/`. `~/Desktop/JARVIS-Development/backups` (the owner's manual
+   backups) stays included on purpose. Time Machine snapshots taken before that moment may still hold older copies;
+   only the owner can remove them, in Time Machine. No setting or backup was changed
+   (`PUBLIC_RELEASE_CHECKLIST.md` §6).

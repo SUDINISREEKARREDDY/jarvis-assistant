@@ -82,15 +82,32 @@ in §2.
 
 ## 6. Time Machine exclusion
 
-JARVIS's `data/` folder is in Time Machine by default, so deleted conversations survive there. Your commands
-(JARVIS never runs them):
+**Done on the owner's Mac (Run 8, 2026-12-11 21:09 IST, with the Product Owner's permission):** exactly one folder,
+`~/Desktop/JARVIS-Development/jarvis-mvp/data` (the live JARVIS database, its backups and the voice token), is
+excluded from Time Machine. Before: `tmutil isexcluded` → `[Included]`. Command: `tmutil addexclusion
+~/Desktop/JARVIS-Development/jarvis-mvp/data` (a sticky exclusion stored on the folder, no `-p`, no sudo). After:
+`[Excluded]`. Nothing else was excluded; `~/Desktop/JARVIS-Development/backups` (the owner's manual backups) stays
+included on purpose. No Time Machine setting and no existing backup was changed.
+
+Why:
+- Saved conversations and memories are opt-in and must be deletable for real. A Time Machine copy would keep a
+  deleted conversation until Time Machine thins it out.
+- JARVIS already keeps its own verified, crash-safe backups in `data/backups/` (`docs/S5_RESTORE_AND_RECOVERY.md`).
+- The cost: no off-machine copy of the conversation history.
+
+What is still left: Time Machine snapshots taken **before** 2026-12-11 21:09 IST may hold older copies of `data/`.
+Only the owner can remove them, in Time Machine itself (deleting backups is destructive; JARVIS and Claude Code never
+do it). For another Mac or a moved database (`JARVIS_DB_PATH`), the commands are:
 
 ```bash
 tmutil addexclusion "$HOME/Desktop/JARVIS-Development/jarvis-mvp/data"
 tmutil isexcluded   "$HOME/Desktop/JARVIS-Development/jarvis-mvp/data"     # expect [Excluded]
+tmutil removeexclusion "$HOME/Desktop/JARVIS-Development/jarvis-mvp/data"  # undo
 ```
 Or **System Settings → General → Time Machine → Options… → "+"**. Consider also `~/JARVIS-Files` and the
-`jarvis-config` folder. Excluding does not delete existing backups; Time Machine thins them over time.
+`jarvis-config` folder (not excluded: the owner did not ask for it). The README's Privacy section still says
+"JARVIS never runs them": that stays true for the app itself; the one exclusion above was a run step approved by
+the owner (README.md is not edited in Run 8).
 
 ## 7. Rewriting history safely (only if §1 or §3 found something)
 
@@ -121,6 +138,6 @@ Rewriting changes every commit id. Pull requests, clones and branches made befor
 - [ ] §3 secret scan of the whole history: only known test fixtures
 - [ ] §4 no data, audio, models, tokens or configs tracked
 - [ ] §5 licence chosen (or deliberately none)
-- [ ] §6 Time Machine exclusion decided
+- [x] §6 Time Machine exclusion decided (Run 8: `data/` excluded on the owner's Mac)
 - [ ] README and `docs/PORTFOLIO_README.md` re-read for personal details (paths, names) and outdated claims
 - [ ] Repository settings: Issues/Discussions as wanted; no secrets in Actions; branch protection on `main`
