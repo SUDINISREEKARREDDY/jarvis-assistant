@@ -105,7 +105,9 @@ def test_product_code_registers_no_tool_above_tier_2():
     specs = build_agent(Settings(), launcher=lambda b: 0).registry.specs()
     assert specs and max(s.risk_tier for s in specs) <= 2
     assert {s.name for s in specs} == {"get_time", "get_date", "jarvis_status", "list_capabilities",
-                                       "open_application", "search_approved_folder", "read_approved_document"}
+                                       "open_application", "search_approved_folder", "read_approved_document",
+                                       "get_datetime", "calculate", "convert_units"}     # Run 8 (W1): Tier 0
+    assert {s.name for s in specs if s.risk_tier == 0} >= {"get_datetime", "calculate", "convert_units"}
 
 
 def test_agent_is_reachable_only_through_the_daemon_route():

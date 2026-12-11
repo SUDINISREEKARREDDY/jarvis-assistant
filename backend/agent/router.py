@@ -93,6 +93,81 @@ rule(r"(?:what can you do|help|what are your (?:skills|abilities|capabilities)|w
      r"|list (?:your )?(?:skills|abilities|tools|capabilities))", "list_capabilities")
 
 
+# Run 8 (W1): rules for the three Tier 0 local tools. Appended to backend/agent/router.py before the Tier 1 rules.
+# Spoken arithmetic words become operators; the tool's schema and parser decide whether the result is arithmetic.
+_ARITH_WORDS = [
+    (r"\bmultiplied by\b", "*"), (r"\btimes\b", "*"), (r"\bdivided by\b", "/"), (r"\bover\b", "/"),
+    (r"\bplus\b", "+"), (r"\bminus\b", "-"), (r"\bto the power of\b", "**"), (r"\bmod(?:ulo)?\b", "%"),
+    (r"\bsquared\b", "**2"), (r"\bcubed\b", "**3"), (r"[x×]", "*"), (r"÷", "/"), (r"\^", "**"),
+]
+_EXPR = (r"(?P<expr>[0-9(](?:[0-9 ().,+\-*/%^x×÷]|times|plus|minus|divided by|multiplied by|over|to the power of"
+         r"|modulo|mod|squared|cubed){0,150}?)")             # digits, operators and operator words only
+
+
+def _arith_args(m: re.Match) -> Dict[str, Any]:
+    e = m.group("expr").lower()
+    e = re.sub(r"(?<=\d),(?=\d{3}\b)", "", e)                    # 1,000 -> 1000
+    for pat, op in _ARITH_WORDS:
+        e = re.sub(pat, f" {op} ", e)
+    return {"expression": " ".join(e.split())}
+
+
+def _has_operator(text: str) -> bool:
+    return bool(re.search(r"\d\s*(?:[-+*/%^x×÷]|times|plus|minus|divided by|multiplied by|over|to the power of"
+                          r"|mod(?:ulo)?|squared|cubed)", text, re.I))
+
+
+# spoken unit words -> the convert_units enum (singular, plural, British and American spellings, abbreviations)
+_UNIT_SPELLINGS = {
+    "millimetre": ["millimetre", "millimetres", "millimeter", "millimeters", "mm"],
+    "centimetre": ["centimetre", "centimetres", "centimeter", "centimeters", "cm"],
+    "metre": ["metre", "metres", "meter", "meters", "m"],
+    "kilometre": ["kilometre", "kilometres", "kilometer", "kilometers", "km", "kms"],
+    "inch": ["inch", "inches"], "foot": ["foot", "feet", "ft"], "yard": ["yard", "yards", "yd"],
+    "mile": ["mile", "miles"],
+    "milligram": ["milligram", "milligrams", "mg"], "gram": ["gram", "grams", "g"],
+    "kilogram": ["kilogram", "kilograms", "kilo", "kilos", "kg", "kgs"],
+    "tonne": ["tonne", "tonnes", "metric ton", "metric tons"], "ounce": ["ounce", "ounces", "oz"],
+    "pound": ["pound", "pounds", "lb", "lbs"], "stone": ["stone", "stones"],
+    "millilitre": ["millilitre", "millilitres", "milliliter", "milliliters", "ml"],
+    "litre": ["litre", "litres", "liter", "liters"],
+    "teaspoon": ["teaspoon", "teaspoons", "tsp"], "tablespoon": ["tablespoon", "tablespoons", "tbsp"],
+    "cup": ["cup", "cups"], "fluid_ounce": ["fluid ounce", "fluid ounces", "fl oz"],
+    "us_gallon": ["gallon", "gallons", "us gallon", "us gallons"],
+    "imperial_gallon": ["imperial gallon", "imperial gallons", "uk gallon", "uk gallons"],
+    "metre_per_second": ["metre per second", "metres per second", "meter per second", "meters per second", "m/s"],
+    "kilometre_per_hour": ["kilometre per hour", "kilometres per hour", "kilometer per hour", "kilometers per hour",
+                           "km/h", "kph"],
+    "mile_per_hour": ["mile per hour", "miles per hour", "mph"], "knot": ["knot", "knots"],
+    "celsius": ["celsius", "degree celsius", "degrees celsius", "centigrade"],
+    "fahrenheit": ["fahrenheit", "degree fahrenheit", "degrees fahrenheit"], "kelvin": ["kelvin", "kelvins"],
+}
+UNIT_WORDS: Dict[str, str] = {w: canon for canon, words in _UNIT_SPELLINGS.items() for w in words}
+_UNIT_ALT = "|".join(sorted((re.escape(u) for u in UNIT_WORDS), key=len, reverse=True))
+_NUM = r"(?P<value>-?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,6})?|-?[0-9]{1,12}(?:\.[0-9]{1,6})?)"
+
+
+def _convert_args(m: re.Match) -> Dict[str, Any]:
+    return {"value": m.group("value").replace(",", ""), "from_unit": UNIT_WORDS[m.group("src").lower()],
+            "to_unit": UNIT_WORDS[m.group("dst").lower()]}
+
+
+rule(r"(?:what(?:'s| is) (?:the )?(?:date and time|time and date)(?: now| right now| today)?"
+     r"|(?:the )?(?:date and time|time and date)|what day and time is it|tell me the date and time"
+     r"|what time ?zone (?:am i in|is this|are we in)|what(?:'s| is) (?:my|the|our) (?:local )?time ?zone"
+     r"|which time ?zone (?:am i in|is this|are we in))", "get_datetime")
+rule(rf"(?:convert |change )?{_NUM} (?P<src>{_UNIT_ALT}) (?:to|in|into|in to) (?P<dst>{_UNIT_ALT})",
+     "convert_units", _convert_args)
+rule(rf"(?:what(?:'s| is) |how much is |how many is )?{_NUM} (?P<src>{_UNIT_ALT}) in (?P<dst>{_UNIT_ALT})",
+     "convert_units", _convert_args)
+rule(rf"how many (?P<dst>{_UNIT_ALT}) (?:are|is) (?:there )?in {_NUM} (?P<src>{_UNIT_ALT})",
+     "convert_units", _convert_args)
+_OPWORD = (r"(?:[-+*/%^x×÷]|\btimes\b|\bplus\b|\bminus\b|\bdivided by\b|\bmultiplied by\b|\bover\b"
+           r"|\bto the power of\b|\bmod(?:ulo)?\b|\bsquared\b|\bcubed\b)")
+rule(rf"(?:what(?:'s| is)|calculate|compute|work out|how much is|what do you get for) (?=[^a-z]*\d.*{_OPWORD}){_EXPR}",
+     "calculate", _arith_args)
+
+
 rule(rf"(?:open|launch|start|bring up|switch to|show me) (?:the app |the application )?(?P<app>{_APP_ALT})(?: app)?",
      "open_application", lambda m: {"app": APP_NAMES[m.group("app").lower()]})
 rule(rf"(?:search|look in|look through) {_ROOT} for (?:(?P<kind>documents|docs|files|pdfs|images|pictures|photos)"

@@ -1,6 +1,6 @@
 # JARVIS tools (agent orchestration)
 
-Status: Run 5 (branch `voice`). Code: `backend/agent/`. Specification: plan §4.4–§4.6
+Status: Run 5 (branch `voice`); Run 8 added three Tier 0 local tools (§6.3). Code: `backend/agent/`. Specification: plan §4.4–§4.6
 (`deliverables/JARVIS_VOICE_PLAN.md`). **Reachable only by the voice daemon, through `POST /voice/agent`** (inside the
 existing voice router, so `backend/main.py` is unchanged; token required; off unless `JARVIS_VOICE_ENABLED=true`; see
 `docs/VOICE.md` §5). The web page cannot call tools. Nothing here changes `POST /chat` or `POST /chat/stream`.
@@ -19,7 +19,8 @@ hidden, missing and unapproved paths refused; prints result codes only, writes n
      keeps them identical): stop listening/mute → `stop_listening`; stop/cancel/never mind/be quiet → `stop_speaking`;
      goodbye/end conversation/save this conversation → `end_conversation`; "remember …" → `remember_refused`
      (memories are never created by voice).
-   - Fixed tool intents: time, date, status, capabilities; "open/launch/start <allowlisted app>"; "search the <name>
+   - Fixed tool intents: time, date, status, capabilities; date + time + time zone, arithmetic ("what is 12 times
+     15"), unit conversion ("convert 5 miles to kilometres") (Run 8); "open/launch/start <allowlisted app>"; "search the <name>
      folder for …" / "find … in my <name> folder"; "read <file>.txt|.md from the <name> folder". Folder intents need the
      word "folder", so "find a restaurant in Paris" stays chat. Arguments keep their case.
    - Anything else is an ordinary chat turn.
@@ -73,6 +74,9 @@ canonical JSON arguments — never the arguments), `result_code`, `duration_ms`,
 | `get_date` | 0 | none | none (read-only) | none |
 | `jarvis_status` | 0 | none | none (read-only) | none |
 | `list_capabilities` | 0 | none | none (read-only) | none |
+| `get_datetime` | 0 | none | none (reads the local clock) | none |
+| `calculate` | 0 | `expression`: 1–120 chars of `0-9 + - * / % ( ) .` and spaces | none (pure computation) | none |
+| `convert_units` | 0 | `value` (decimal string, up to 12 digits + 6 decimals), `from_unit`, `to_unit` (fixed enum) | none (pure computation) | none |
 | `open_application` | 1 | `app`: one of the allowlist | launches or focuses an app; reversible | none (LaunchServices) |
 | `search_approved_folder` | 2 | `root` (approved folder name), `query` (1–100 chars), `kind` (doc/pdf/image/any) | none (file names only) | none (protected folders refused) |
 | `read_approved_document` | 2 | `root`, `path` (relative, 1–300 chars) | none; announced; taints the plan | none (protected folders refused) |
@@ -103,6 +107,43 @@ shell, minimal environment, 5 s timeout, off the event loop. The launcher is inj
 - **Taint and injection**: a read marks the plan; later Tier 2 steps need a Yes, Tier ≥3 steps are refused. Document
   text never reaches routing (the rules and the LLM router see only what the user said).
 - PDF reading is not offered in Run 4 (it would need a parser dependency; the backend gets no new dependency).
+
+### 6.3 Local Tier 0 tools (Run 8, `tools_local.py`)
+No network, no files, no subprocess, no side effects; registered like every other tool, so schema checks, the 2 s
+timeout, the speech cap and the audit digest apply. The enabled set from the agent config still applies (a config
+without `enabled_tools`, like the owner's, enables them).
+- **`get_datetime`**: "It's 9:05 PM on Friday, 11 December 2026, IST (UTC plus 5:30)." — local clock and the system
+  time zone (`time.localtime`). "What time is it" still goes to `get_time` (unchanged, tested); `get_datetime` answers
+  "what's the date and time", "what time zone am I in" and similar.
+- **`calculate`**: never `eval`/`exec`. The expression must use only ASCII digits, `+ - * / % ( ) .` and spaces (the
+  schema pattern, checked again in the parser), at most 120 characters and 12 nested parentheses. It is parsed with
+  `ast.parse(mode="eval")` (a syntax tree only) and evaluated by a whitelist walk: int/float constants, `+ - * / // %
+  **`, unary minus/plus. Names, calls, attributes, strings, comparisons, bit operators, `1e999`, `nan`/`inf`, unicode
+  digits, `1_000` and hexadecimal are refused. Bounds: at most 60 syntax nodes, exponent ≤ 64, every intermediate
+  and the result ≤ 10^15 (`9**9**9` → "That number is too large for me to say."), non-zero results below 10^-9
+  refused, division by zero refused. Spoken: "That's 180." (thousands separators, at most 6 decimals).
+  The router turns spoken words into operators: times, x, multiplied by, divided by, over, plus, minus, to the power
+  of, squared, cubed, mod; the whole utterance may contain only digits, operators and those words, so "what is 12 times
+  my age" stays chat.
+- **`convert_units`**: a fixed table, no currency. Length (mm, cm, m, km, inch, foot, yard, mile), mass (mg, g, kg,
+  tonne, ounce, pound, stone), temperature (Celsius, Fahrenheit, kelvin; below absolute zero refused), volume (ml,
+  litre, teaspoon, tablespoon, US cup, US fluid ounce, US gallon, imperial gallon), speed (m/s, km/h, mph, knot).
+  Different categories are refused ("I can't convert miles to kilograms."). Spoken: "5 miles is about 8.05
+  kilometres." (3 significant digits below 100, one decimal above).
+- Tests: `tests/test_agent_local_tools.py` (normal cases, phrasing variants, injection strings, schema rejections,
+  audit without content, the taint rule unchanged) and mutation checks on a scratch copy (`RUN_LOG.md`, Run 8 W1).
+
+### 6.4 Timers and reminders: design proposal only (not built)
+A timer ("remind me in 10 minutes") needs JARVIS to **speak without being asked**, which the daemon cannot do today:
+it speaks only inside a turn the user started. Proposal for a later run, needing a Product Owner decision:
+- `set_timer` (Tier 1, reversible): `minutes` integer 1–720, optional `label` enum (tea, laundry, meeting, break) —
+  no free text, so nothing personal is stored. Timers live in the daemon's RAM only, at most 5, lost on restart (said
+  when set). `list_timers`, `cancel_timer` (Tier 0/1).
+- When a timer fires, the daemon may speak only if it is in `standby` or `muted`-with-timers-allowed (a new explicit
+  setting, off by default); never while listening or speaking; one short fixed sentence ("Your tea timer is done.").
+  The web page shows the timer too.
+- Audit: digest only, like every tool. Tests: the injectable clock, fake TTS, restart loses timers, mute rules.
+- Risk: unprompted speech surprises people; that is why it needs an explicit opt-in.
 
 ## 7. Scripted intents
 `tests/test_agent.py` holds the scripted Tier 0 set (57 phrasings of time, date, status and capabilities, plus 16
