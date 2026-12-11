@@ -1,6 +1,7 @@
 # JARVIS architecture
 
-*Run 7 (2026-12-10), branch `run7`; updated in Run 8 (2026-12-11, branch `run8`). This describes the code as it is, and says where something is untested.
+*Run 7 (2026-12-10), branch `run7`; updated in Run 8 (2026-12-12, branch `run8`): every diagram was re-read against the code.
+This describes the code as it is, and says where something is untested.
 Details: [`P1_API.md`](P1_API.md) (HTTP API), [`VOICE.md`](VOICE.md) (voice), [`TOOLS.md`](TOOLS.md) (agent tools),
 [`DECISIONS.md`](DECISIONS.md) (why).*
 
@@ -60,12 +61,35 @@ flowchart LR
 |---|---|---|
 | Backend | `backend/` | `main.py` app factory; `chat_service.py` chats and sessions; `ollama_service.py` the only Ollama client |
 | Storage | `backend/storage/` | one SQLite file, WAL, `secure_delete`, verified backups, crash-safe restore |
-| Agent | `backend/agent/` | rules-first intent routing; tools up to Tier 2 only; append-only audit log with argument digests |
+| Agent | `backend/agent/` | rules-first intent routing; ten tools, Tier 0–2 only; append-only audit log with argument digests; no audit, no action (Run 8) |
 | Web interface | `frontend/` | React; strict CSP; replies shown as plain text; streams with Stop and a fallback; Memories screen (Run 7) |
 | Voice daemon | `voice/` | separate process and venv; models outside the repo; talks to the backend over loopback only; `voice/run_stack.sh` starts backend + live daemon in one command and stops only the backend it started (Run 7) |
-| Developer tools | `tools/` | `bench_voice_models.py`: times reply models through the real backend (Run 7); not part of the running app |
+| Developer tools | `tools/` | `bench_voice_models.py`: times reply models through the real backend (Run 7); `security_evidence.py`: runs the tests mapped in [`SECURITY_EVIDENCE.md`](SECURITY_EVIDENCE.md) (Run 8); not part of the running app |
+| Long test runs | `soak/`, `voice/tests/` | soak and fuzz runs marked `slow`, only with `-m slow` (Run 8) |
 
 ## 2. One voice turn
+
+The audio path, from sound to sound. Audio stays in RAM and is overwritten after use; nothing records it.
+
+```mermaid
+flowchart LR
+    MIC["Microphone<br/>(off unless allowed)"] --> FR["80 ms frames<br/>16 kHz, mono"]
+    FR --> WAKE["Wake word<br/>openWakeWord, 0.5<br/>(0.8 while speaking<br/>on speakers)"]
+    KEY["Push-to-talk key<br/>(the default)"] --> WIN
+    WAKE -- "opens one window,<br/>nothing else" --> WIN["Listening window<br/>6 s to start speaking"]
+    FR --> WIN
+    WIN --> VAD["Silero VAD + endpointer<br/>ends after 700 ms of silence<br/>or 30 s"]
+    VAD --> STT["Parakeet (MLX)<br/>fallback whisper.cpp"]
+    STT --> FILT["Filter: blank output and<br/>likely filler words dropped"]
+    FILT --> CMD{"Fixed command?<br/>(in the daemon)"}
+    CMD -- "stop listening, stop,<br/>goodbye" --> SM["State machine"]
+    CMD -- "anything else" --> AG["POST /voice/agent"]
+    AG -- "a tool answered" --> TTS
+    AG -- "chat" --> ST["POST /chat/stream"]
+    ST --> SPLIT["Sentence splitter"]
+    SPLIT --> TTS["Kokoro, one sentence<br/>at a time (fallback: say)"]
+    TTS --> SPK["Speaker queue<br/>flushed by Stop"]
+```
 
 The live loop (Run 6) is tested end to end with **fake** microphone and speaker devices through the real backend
 (`voice/tests/test_live_loop.py`). It has never run with real devices.
@@ -126,20 +150,23 @@ decision, and only redacted text.
 
 ```mermaid
 flowchart TD
-    A["Session created<br/>(in memory only)"] --> B["Turns: message, then reply<br/>(transcript kept in RAM)"]
+    A["Session created<br/>(in memory only)"] --> T["Turn finished:<br/>message and reply"]
+    T --> R["secret_scanner redacts both<br/>[REDACTED:rule]"]
+    R --> B["Transcript<br/>(redacted, in RAM)"]
     B --> C{"End of conversation<br/>(button, 'goodbye', idle)"}
     C --> D["Save question<br/>web: Yes / No<br/>voice: short allowlist of 'yes'"]
-    D -->|"Yes"| E["secret_scanner redacts<br/>[REDACTED:rule]"]
-    E --> F[("SQLite: conversation,<br/>title, messages")]
+    D -->|"Yes"| F[("SQLite: conversation,<br/>title, messages")]
     D -->|"No, silence, timeout,<br/>shutdown, crash"| G["Session erased<br/>nothing written"]
     C -->|"idle expiry without an answer"| G
     F --> H["Delete later: secure_delete,<br/>then WAL checkpoint"]
 ```
 
+- Redaction runs before a turn enters the transcript, so the plain text of a detected secret is never kept, saved or not.
+  A cancelled or failed turn is not added at all.
 - Default is **No**. Voice: silence or anything outside the "yes" allowlist is a No. Shutting the live daemon down
   ends the session and decides No (Run 6).
 - Memories are separate: only through `/memories` (and the web interface's Memories screen, Run 7), never inferred.
-- Copies remain in backups and in Time Machine after deletion; see `PUBLIC_RELEASE_CHECKLIST.md` and the README's
+- After a deletion, copies remain in JARVIS backups and in older Time Machine snapshots (§6); see `PUBLIC_RELEASE_CHECKLIST.md` and the README's
   Privacy section.
 
 ## 4. Security boundaries
@@ -189,3 +216,70 @@ flowchart LR
 
 What is **not** a boundary yet: other processes running as the same macOS user can read the owner-only files
 (the database, the voice token). JARVIS assumes the user account itself is not compromised.
+
+## 5. How a spoken request becomes an action
+
+Only the voice daemon can reach the agent (`POST /voice/agent`, with its token). The web page and `/chat` cannot.
+
+```mermaid
+flowchart TD
+    T["Transcript from the daemon<br/>(max 1,000 characters)"] --> TOK{"Voice on and<br/>token correct?"}
+    TOK -- "no" --> REF["401 / 403, nothing runs"]
+    TOK -- "yes" --> RULES["RuleRouter: whole-sentence rules,<br/>first control words, then tools"]
+    RULES -- "no rule matches" --> LLM{"Model routing on?<br/>(off by default)"}
+    LLM -- "no, or any error" --> CHAT["kind: chat<br/>the daemon streams a normal reply"]
+    LLM -- "yes" --> PLAN
+    RULES -- "control word" --> CTRL["kind: control<br/>the daemon stops, mutes or ends"]
+    RULES -- "tool + arguments" --> PLAN["Orchestrator<br/>max 3 steps, one tool each"]
+    PLAN --> CHECK{"Registry: known, enabled,<br/>arguments match the schema?"}
+    CHECK -- "no" --> AUD
+    CHECK -- "yes" --> TIER{"Tier and taint"}
+    TIER -- "Tier 3 or 4, or Tier 2 after<br/>reading a document" --> CONF["Needs a Yes: the daemon<br/>refuses (no Tier 3/4 tool exists)"]
+    TIER -- "Tier 0, 1, 2" --> WR{"Audit log<br/>writable?"}
+    WR -- "no" --> STOP["503, nothing runs"]
+    WR -- "yes" --> RUN["Run with a timeout,<br/>speech capped at 600 characters"]
+    RUN --> AUD["Audit line: tool, tier, argument digest,<br/>result code, duration"]
+    AUD --> SAY["kind: tool<br/>one spoken sentence"]
+```
+
+| Tier | Tools today | Confirmation |
+|---|---|---|
+| 0, read-only | `get_time`, `get_date`, `get_datetime`, `calculate`, `convert_units`, `jarvis_status`, `list_capabilities` | none |
+| 1, reversible | `open_application` (allowlist) | none |
+| 2, approved folder | `search_approved_folder`, `read_approved_document` (`.txt`, `.md`, at most 200 KB) | none, but a Yes after a document was read |
+| 3 and 4 | none exist; the rules are tested with fake tools | Yes by voice or page (3); both (4) |
+
+Details and examples: [`TOOLS.md`](TOOLS.md). The page cannot show this activity yet:
+[`ACTIVITY_VIEW_PROPOSAL.md`](ACTIVITY_VIEW_PROPOSAL.md).
+
+## 6. Storage
+
+```mermaid
+flowchart TD
+    subgraph RAM["Memory only"]
+        S["Sessions, transcripts,<br/>voice audio, voice status"]
+    end
+    subgraph DATA["data/ (0700, files 0600, no symlinks followed)"]
+        DB[("jarvis.db<br/>WAL, STRICT tables,<br/>secure_delete, synchronous=FULL")]
+        BK["backups/<br/>verified copies, newest 5 kept"]
+        AUDIT["audit/audit.jsonl<br/>append-only, digests"]
+        TOKEN["voice token<br/>new at every start, removed at stop"]
+    end
+    S -- "only after Yes" --> W["One worker thread<br/>owns the only connection"]
+    MEM["Memories screen<br/>or POST /memories"] -- "secrets refused" --> W
+    W --> DB
+    DB -- "--backup-db, and before<br/>every schema change" --> BK
+    BK -- "--restore-backup (JARVIS stopped,<br/>crash-safe, with a marker file)" --> DB
+```
+
+| Table | Holds | Written by |
+|---|---|---|
+| `conversations` | id, title, times | a saved session; rename |
+| `messages` | redacted text, role, model, token counts, a "redacted" flag | a saved session only; deleted with its conversation |
+| `memories` | one line of text each, unique | the owner's own action only |
+| `schema_migrations` | version, name, checksum | migrations; a wrong checksum stops the start |
+
+- **Delete** removes the rows, overwrites them (`secure_delete`) and then empties the WAL. Older backups still hold
+  them until they are pruned or removed by hand.
+- `data/` is excluded from Time Machine on the owner's Mac since 2026-12-11 (`DECISIONS.md`, Run 8 item 8). Snapshots made
+  before that are not changed.

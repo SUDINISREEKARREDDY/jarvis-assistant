@@ -1,6 +1,6 @@
 # JARVIS: a local, privacy-first assistant for macOS
 
-*A portfolio overview, updated 2026-12-10 (Run 7, branch `run7`). The project README is [`../README.md`](../README.md);
+*A portfolio overview, updated 2026-12-12 (Run 8, branch `run8`). The project README is [`../README.md`](../README.md);
 this page does not replace it. Every claim below is either tested (with the test named) or marked as untested.*
 
 ## What it is
@@ -13,8 +13,11 @@ JARVIS is a personal AI assistant that runs entirely on one Mac (built and teste
   confirmation).
 - **Voice** (a separate, optional process): "Hey JARVIS" or push-to-talk, local speech-to-text, streamed spoken
   replies, barge-in and Stop. It has run on audio files only; see [Limitations](#honest-limitations).
-- **A small agent** with risk tiers: time and date, status, opening one of four allowlisted apps, and searching and
-  reading text files in one approved folder. No shell, no AppleScript, nothing above Tier 2.
+- **A small agent** with risk tiers: time, date and time zone, simple arithmetic, unit conversion, status, opening one of
+  four allowlisted apps, and searching and reading text files in one approved folder. No shell, no AppleScript, nothing
+  above Tier 2.
+
+See it in three minutes: [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md). Diagrams: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 The language model is `qwen3:4b` through [Ollama](https://ollama.com), with `llama3.2:3b` as the fallback. For
 voice, Run 7 measured and recommends `qwen3:4b-instruct-2507-q4_K_M`, chosen with an environment variable
@@ -46,16 +49,19 @@ voice, Run 7 measured and recommends `qwen3:4b-instruct-2507-q4_K_M`, chosen wit
 | Voice-mode sessions (short, speakable replies; style never saved) (Run 7) | `tests/test_voice_mode.py`, `voice/tests/test_backend_client.py` |
 | One-command live stack that stops only what it started (Run 7, with fakes) | `voice/tests/test_run_stack.py` |
 | Sentence streaming for models listed as non-reasoning (E7, Run 8); unlisted models keep the hold-back | `tests/test_stream_passthrough.py`, `voice/tests/test_daemon_passthrough.py` |
+| Local tools: arithmetic without `eval`, unit conversion, date and time zone (Run 8) | `tests/test_agent_local_tools.py` |
+| Security rules mapped to the tests that check them; static checks (Run 8) | [`SECURITY_EVIDENCE.md`](SECURITY_EVIDENCE.md), `tests/test_security_static.py` |
+| Fuzzing and simulated long runs; failures of the speech engines (Run 8) | `soak/`, `tests/test_fuzz_backend.py`, `voice/tests/test_soak.py`, `test_fuzz.py`, `test_daemon_failures.py` |
 
-### Test counts (2026-12-10, Run 7, MEASURED)
+### Test counts (2026-12-12, Run 8, MEASURED)
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 1572 passed, 15 deselected |
-| Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 359 passed |
-| Web interface | `cd frontend && npx vitest run` | 86 passed |
+| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 1954 passed, 15 deselected |
+| Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 447 passed |
+| Web interface | `cd frontend && npx vitest run` | 87 passed |
 
-The 15 deselected backend tests are live integration tests that need Ollama. Their Run 7 result is in the run
+The 15 deselected backend tests are live integration tests that need Ollama. Their result is in the run
 report, not here.
 
 ## Honest limitations
@@ -63,7 +69,9 @@ report, not here.
 - **No real microphone or speaker has ever been used.** The live voice loop is wired and tested with fake devices
   only. Real-room wake accuracy, false wakes per hour, real latency and echo behaviour are unmeasured until the
   owner's guided session ([`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md)).
-- **Voice accuracy numbers come from synthetic audio** (text-to-speech clips), not human speakers.
+- **Voice accuracy numbers come from synthetic audio** (text-to-speech clips), not human speakers. In the Run 8 test
+  (SYNTHETIC, 180 command sentences per condition) 0.8% of words were wrong in quiet and 3–6% at 10 dB above steady noise;
+  the wake word was found in 95% of clean clips and in 61–85% at 5 dB; about one in five sound-alike phrases also woke it.
 - **The wake-word model is non-commercial** (CC BY-NC-SA 4.0) and sound-alike names can trigger it (34 of 112
   near-miss clips in the Phase 0 test). A wake only opens a listening window; it cannot confirm anything.
 - **Slow first word with the default model:** `qwen3:4b` writes its reasoning even with `think: false`. JARVIS holds
@@ -118,7 +126,7 @@ The live voice stack starts with one command, `voice/run_stack.sh` (`--dry-run` 
 |---|---|---|
 | openWakeWord pretrained models ("hey jarvis") | CC BY-NC-SA 4.0 | **non-commercial**; private use accepted (decision D2) |
 | Parakeet TDT 0.6B v2 (NVIDIA; MLX conversion by mlx-community) | CC-BY-4.0 | **attribution required** |
-| Kokoro-82M (hexgrad; ONNX by thewh1teagle) | Apache-2.0 | |
+| Kokoro-82M (hexgrad; ONNX by thewh1teagle) | Apache-2.0 | its text-to-sound step uses `phonemizer` and eSpeak NG, **GPL-3.0**: installed by you, not distributed here |
 | Silero VAD | MIT | |
 | Whisper small.en (OpenAI; ggml by ggerganov) | MIT | fallback STT |
 | qwen3:4b, llama3.2:3b | their own model licences | downloaded by you through Ollama, not distributed here |
@@ -147,5 +155,9 @@ Each point names the evidence; nothing here is claimed beyond what was tested or
   the audio library is imported in only one place. Mutation checks: 13 of 13 safety mutants caught.
 - **Keep the surface small.** No tool above Tier 2, no shell, no AppleScript; one approved folder; the web page cannot
   call tools. Fewer features, but each one has a test for its refusal path.
+- **Break it on purpose.** Run 8 fed random input to the parsers, the router and the state machine, and simulated two-hour
+  conversations with failing engines. That found five defects that ordinary tests had missed, for example a reply with
+  a Unicode line separator that cut the event stream in half. Evidence: `soak/`, `voice/tests/soak_voice.py`,
+  `voice/tests/test_backend_client.py`.
 - **Write down what was not done.** Every run report lists what is untested; the live microphone session is a guided
   script for the owner rather than something claimed.

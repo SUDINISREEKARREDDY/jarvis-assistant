@@ -32,6 +32,7 @@ Every commit records an author name and email, and a public repository shows the
 | openWakeWord pretrained models (`hey_jarvis_v0.1.onnx`, melspectrogram, embedding) | **CC BY-NC-SA 4.0** | Non-commercial and share-alike. They are **not** in the repository (keep it that way). A public repository may point to them; any commercial use needs another wake engine (decision D2: sherpa-onnx KWS or a custom model). |
 | Parakeet TDT 0.6B v2 (NVIDIA, MLX conversion by mlx-community) | **CC-BY-4.0** | Attribution required wherever it is used or described; keep the attribution in `voice/models.md` and in the portfolio README. |
 | Kokoro-82M, kokoro-onnx files | Apache-2.0 | Keep the notice if redistributed (they are not). |
+| `phonemizer` and eSpeak NG (installed with `kokoro-onnx`, found in Run 8) | **GPL-3.0** | JARVIS's own code can keep its own licence, because these are installed by each user and are not in the repository. An app that **bundles** them would fall under the GPL. The macOS `say` voice avoids them. |
 | Silero VAD, Whisper and whisper.cpp ggml weights | MIT | Keep the notice if redistributed (they are not). |
 | qwen3:4b, llama3.2:3b | their model licences (the Llama licence has its own terms) | Downloaded by each user through Ollama; never committed. |
 | Python packages (`requirements.lock`, `voice/requirements-voice*.txt`) and npm packages (`frontend/package-lock.json`) | various (mostly MIT, BSD, Apache-2.0) | Only listed, not vendored. Optional: generate a list with a licence tool before release. |
