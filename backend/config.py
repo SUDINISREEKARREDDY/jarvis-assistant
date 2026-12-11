@@ -17,7 +17,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Optional
+from typing import Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
 from backend.limits import (DEFAULT_MAX_BACKUP_BYTES, DEFAULT_MAX_SESSIONS, MAX_MAX_BACKUP_BYTES,
@@ -30,6 +30,7 @@ LOOPBACK_HOSTNAMES = {"localhost"}
 ALLOWED_HOST_HEADERS = ("127.0.0.1", "localhost", "[::1]")
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 _LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR"}
+MAX_PASSTHROUGH_MODELS = 16           # Run 8 (E7): JARVIS_STREAM_PASSTHROUGH_MODELS holds at most this many names
 # Worst-case JSON size of one character (an escaped surrogate pair) plus room
 # for the rest of the request body.
 BODY_BYTES_PER_CHAR = 12
@@ -104,6 +105,24 @@ def _model(env: Mapping[str, str], name: str, default: str, *, allow_empty: bool
     return raw
 
 
+def _model_list(env: Mapping[str, str], name: str) -> Tuple[str, ...]:
+    """Run 8 (E7): a comma-separated list of model names. Unset or blank = empty. Every entry must be a valid
+    model name (surrounding spaces are removed); an empty entry, a duplicate or more than
+    ``MAX_PASSTHROUGH_MODELS`` names stop the server (fail closed)."""
+    raw = env.get(name)
+    if raw is None or raw.strip() == "":
+        return ()
+    names = tuple(part.strip() for part in raw.split(","))
+    if len(names) > MAX_PASSTHROUGH_MODELS:
+        raise ConfigError(f"{name} lists more than {MAX_PASSTHROUGH_MODELS} models")
+    for n in names:
+        if not _MODEL_NAME_RE.match(n):
+            raise ConfigError(f"{name} contains an invalid Ollama model name: {n!r}")
+    if len(set(names)) != len(names):
+        raise ConfigError(f"{name} lists a model more than once")
+    return names
+
+
 def _check_db_path(path: str) -> None:
     """String-only validation of JARVIS_DB_PATH (no filesystem access)."""
     if path == ":memory:" or "\x00" in path or "?" in path or "#" in path:
@@ -158,6 +177,9 @@ class Settings:
     # app allowlist) is optional, owner-only, JSON. With no file: Tier 0-2 tools, NO approved roots.
     agent_llm_routing: bool = False
     agent_config_file: Optional[str] = None
+    # Run 8 (exception E7): models whose streamed text is passed through as it arrives (they are known not to
+    # write reasoning). Empty by default: every model keeps the Run 6 (E6) hold-back until </think> or the end.
+    stream_passthrough_models: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not _is_loopback(self.host):
@@ -209,6 +231,12 @@ class Settings:
                 raise ConfigError("JARVIS_AGENT_CONFIG_FILE must be an absolute, normalised path to a .json file")
         if not 2.0 <= self.voice_offline_after_s <= 60.0:
             raise ConfigError("JARVIS_VOICE_OFFLINE_AFTER_S must be between 2 and 60")
+        models = self.stream_passthrough_models
+        if (not isinstance(models, tuple) or len(models) > MAX_PASSTHROUGH_MODELS
+                or not all(isinstance(m, str) and _MODEL_NAME_RE.match(m) for m in models)
+                or len(set(models)) != len(models)):
+            raise ConfigError("JARVIS_STREAM_PASSTHROUGH_MODELS must be distinct, valid Ollama model names "
+                              f"(at most {MAX_PASSTHROUGH_MODELS})")
 
     @property
     def voice_token_path(self) -> Optional[str]:
@@ -253,4 +281,5 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         voice_offline_after_s=_float(env, "JARVIS_VOICE_OFFLINE_AFTER_S", 5.0, 2.0, 60.0),
         agent_llm_routing=_bool(env, "JARVIS_AGENT_LLM_ROUTING", False),
         agent_config_file=env.get("JARVIS_AGENT_CONFIG_FILE", "").strip() or None,
+        stream_passthrough_models=_model_list(env, "JARVIS_STREAM_PASSTHROUGH_MODELS"),
     )

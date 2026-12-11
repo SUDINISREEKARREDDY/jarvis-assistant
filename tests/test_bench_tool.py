@@ -87,3 +87,34 @@ async def test_asgi_stream_times_events_as_sent(tmp_path):
             assert kinds[0] == "start" and kinds[-1] == "done" and "delta" in kinds
             times = [t for t, _e, _d in res["events"]]
             assert times == sorted(times)
+
+
+# ------------------------------------------------------------------ Run 8 (E7): pass-through measurement
+async def _row(tmp_path, chunks, listed):
+    tee = TeeTransport(_fake_ollama(chunks))
+    db = os.path.join(os.path.realpath(tmp_path), "data", f"jarvis{len(listed)}.db")
+    app = create_app(Settings(db_path=db, fallback_model=None, stream_passthrough_models=listed), transport=tee)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8001") as h:
+            return await one_turn(app, h, tee, "q", "voice")
+
+
+async def test_first_sentence_is_measured_with_and_without_passthrough(tmp_path):
+    chunks = ["Canberra", " is the capital.", " It is in the ACT."]
+    on = await _row(tmp_path, chunks, ("qwen3:4b",))
+    off = await _row(tmp_path, chunks, ())
+    assert on["reply"] == off["reply"] == "Canberra is the capital. It is in the ACT."
+    assert on["deltas"] == 3 and on["first_sentence_s"] <= on["total_s"]
+    # without pass-through every delta comes at the end, so the first sentence is available only then
+    assert off["first_sentence_s"] is not None and off["first_sentence_s"] <= off["total_s"]
+
+
+async def test_one_sentence_reply_counts_the_done_event(tmp_path):
+    row = await _row(tmp_path, ["Canberra."], ("qwen3:4b",))
+    assert row["first_sentence_s"] == row["total_s"]
+
+
+def test_headline_ids_are_checked():
+    from tools.bench_voice_models import main
+    with pytest.raises(SystemExit):
+        main(["--models", "x", "--out", "/dev/null", "--headline", "nope"])

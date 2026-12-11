@@ -209,3 +209,42 @@ below was applied as an **assumption to be confirmed**.
 9. **The public candidate uses `git filter-branch --env-filter`.** `git filter-repo` is not installed. The rewrite
    ran in a fresh clone with `--no-hardlinks` and no remote; its backup refs were removed and garbage-collected
    there. The real repository is unchanged.
+
+## Run 8 (2026-12-11, branch `run8`) — Product Owner answers and how they were applied
+
+### Product Owner answers (given in the launch message of the headless run, 2026-12-11 20:38 IST)
+| # | Question | Answer (verbatim) | Applied |
+|---|---|---|---|
+| 1 | Ollama | "Yes, you may start ollama serve and stop it by exact PID at the end" | Started once for the live checks; stopped by its PID at the end of the run. |
+| 2 | Time Machine | "Yes, exclude exactly ~/Desktop/JARVIS-Development/jarvis-mvp/data and nothing else" | See U2 below. |
+| 3 | GitHub | "Push and open the pull request (run8 into base run7, never merge)" | `run8` pushed, pull request into `run7`; never merged by Claude Code. |
+
+**E7 approved.** The Run 8 brief records the Product Owner's word for Proposal E7 (Run 7 report) as "approve": an
+exception to the protected `backend/ollama_service.py` streaming path (`_stream_once` and the `_ThinkFilter` start
+state) and one new setting in the protected-exception `backend/config.py`. Nothing else protected changed; the E1–E6
+exceptions are as they were.
+
+### Implementation decisions (Run 8)
+1. **E7 as written: an explicit list, empty by default.** `JARVIS_STREAM_PASSTHROUGH_MODELS` (comma-separated). Every
+   name must match the existing model-name rule; an empty entry (`a,,b`, a trailing comma), a duplicate or more than
+   16 names stop the server with a clear message (fail closed, like every other setting). The same rules are checked
+   again when `Settings` is built in code.
+2. **Matching is exact**, except that `name` and `name:latest` are the same model (Ollama's own rule, already used
+   for the health check). No prefix matching: listing `qwen3` or `qwen3:4b` never makes
+   `qwen3:4b-instruct-2507-q4_K_M` pass through, and the other way round.
+3. **Only the boolean `True` switches the filter to pass-through** (`passthrough is True`), so a stray truthy value can
+   never do it.
+4. **`voice/run_stack.sh` lists the chosen model only if it is one of two models measured not to reason**
+   (`qwen3:4b-instruct-2507-q4_K_M`, `llama3.2:3b`; never `qwen3:4b`). If the owner set the variable, even to empty,
+   that value is used as it is (validated). The fallback model is never added automatically.
+5. **The voice daemon needs one more token after a full stop.** Its sentence splitter must not cut "Dr." or "3.5", and
+   the filter holds trailing spaces back, so the first sentence is complete for the daemon when the first token of
+   the next sentence arrives (one token, about 45 ms at the measured 22 tokens/s). A one-sentence reply is spoken at
+   `done`. Tested in `voice/tests/test_daemon_passthrough.py`.
+6. **The file demo now uses a streaming in-process transport.** httpx's `ASGITransport` hands the daemon a response
+   only at its end, so earlier demos could not show sentence streaming (the real socket used by `run_stack.sh` does).
+   `voice.demo_file_conversation.StreamingASGITransport` delivers each chunk as the backend sends it.
+7. **Finding (pre-existing E6 limit, unchanged):** for a model that is NOT listed, a reply of the form
+   `text <think>…</think> text` is shown live without the text before the block, because the hold-back treats all
+   text before the first `</think>` as reasoning. The `done` reply and the saved transcript (`strip_reasoning`) keep
+   it. Pinned in `tests/test_stream_passthrough.py`.

@@ -18,6 +18,10 @@
 # Environment (all optional):
 #   JARVIS_PRIMARY_MODEL     the reply model (default: qwen3:4b-instruct-2507-q4_K_M, the Run 7 recommendation)
 #   JARVIS_FALLBACK_MODEL    fallback model (default: none; e.g. qwen3:4b)
+#   JARVIS_STREAM_PASSTHROUGH_MODELS  Run 8 (E7): models whose replies stream sentence by sentence. If you set it
+#                            (even to empty), your value is used as it is. If unset, it is set to the chosen model
+#                            ONLY when that model is in the built-in list of models measured not to reason
+#                            (qwen3:4b-instruct-2507-q4_K_M, llama3.2:3b); never for qwen3:4b; otherwise empty.
 #   JARVIS_AGENT_CONFIG_FILE agent config (default ~/Desktop/JARVIS-Development/jarvis-config/agent.json)
 #   JARVIS_OLLAMA_URL        default http://127.0.0.1:11434
 #   JARVIS_VOICE_ENV         voice venv (default ~/Desktop/JARVIS-Development/voice-env)
@@ -40,8 +44,10 @@ PORT="${JARVIS_STACK_PORT:-8001}"
 HEALTH_WAIT="${JARVIS_STACK_HEALTH_WAIT_S:-60}"
 DRY=0
 DAEMON_ARGS=()
+# Run 8 (E7): measured in Run 7 (RUN7_MODEL_BENCH.md) to write no reasoning. qwen3:4b reasons: never listed here.
+NON_REASONING_MODELS=("qwen3:4b-instruct-2507-q4_K_M" "llama3.2:3b")
 
-usage() { sed -n '2,25p' "$0"; }
+usage() { sed -n '2,29p' "$0"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -60,6 +66,24 @@ if [ -n "$FALLBACK" ] && ! [[ "$FALLBACK" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}
   echo "invalid JARVIS_FALLBACK_MODEL" >&2; exit 2
 fi
 if [ "$FALLBACK" = "$MODEL" ]; then echo "JARVIS_FALLBACK_MODEL must differ from the model" >&2; exit 2; fi
+# Sentence streaming (E7): a value the user set always wins (also an empty one); otherwise only a built-in model.
+if [ "${JARVIS_STREAM_PASSTHROUGH_MODELS+set}" = set ]; then
+  PASSTHROUGH="$JARVIS_STREAM_PASSTHROUGH_MODELS"
+  PT_WHY="set by you"
+  IFS=',' read -r -a _pt <<<"$PASSTHROUGH"
+  for n in ${_pt[@]+"${_pt[@]}"}; do
+    n="${n#"${n%%[![:space:]]*}"}"; n="${n%"${n##*[![:space:]]}"}"
+    if ! [[ "$n" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$ ]]; then
+      echo "invalid JARVIS_STREAM_PASSTHROUGH_MODELS" >&2; exit 2
+    fi
+  done
+else
+  PASSTHROUGH=""
+  PT_WHY="off: $MODEL is not in the built-in list of models measured not to reason"
+  for k in "${NON_REASONING_MODELS[@]}"; do
+    if [ "$MODEL" = "$k" ]; then PASSTHROUGH="$MODEL"; PT_WHY="on: $MODEL was measured not to reason"; fi
+  done
+fi
 if ! [[ "$PORT" =~ ^[0-9]+$ ]] || { [ "$PORT" != 8001 ] && [ "$PORT" -le 18000 ]; } || [ "$PORT" -gt 65535 ]; then
   echo "JARVIS_STACK_PORT must be 8001 or a test port above 18000" >&2; exit 2
 fi
@@ -135,7 +159,9 @@ DAEMON_CMD+=(${DAEMON_ARGS[@]+"${DAEMON_ARGS[@]}"})
 echo
 echo "Plan:"
 echo "  backend: JARVIS_HOST=127.0.0.1 JARVIS_PORT=$PORT JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$AGENT"
-echo "           JARVIS_PRIMARY_MODEL=$MODEL JARVIS_FALLBACK_MODEL=${FALLBACK:-<none>} ${BACKEND_CMD[*]}"
+echo "           JARVIS_PRIMARY_MODEL=$MODEL JARVIS_FALLBACK_MODEL=${FALLBACK:-<none>}"
+echo "           JARVIS_STREAM_PASSTHROUGH_MODELS=${PASSTHROUGH:-<none>} (sentence streaming $PT_WHY)"
+echo "           ${BACKEND_CMD[*]}"
 echo "  wait for http://127.0.0.1:$PORT/health, then: JARVIS_VOICE_ALLOW_MICROPHONE=1 ${DAEMON_CMD[*]}"
 echo "  on exit: stop the backend by its PID (kill -INT after ps -p)"
 
@@ -190,7 +216,7 @@ echo
 echo "Starting the backend on http://127.0.0.1:$PORT ..."
 set -m                                  # own process group: Ctrl-C in this terminal reaches only the daemon
 env JARVIS_HOST=127.0.0.1 JARVIS_PORT="$PORT" JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE="$AGENT" \
-    JARVIS_PRIMARY_MODEL="$MODEL" JARVIS_FALLBACK_MODEL="$FALLBACK" \
+    JARVIS_PRIMARY_MODEL="$MODEL" JARVIS_FALLBACK_MODEL="$FALLBACK" JARVIS_STREAM_PASSTHROUGH_MODELS="$PASSTHROUGH" \
     "${BACKEND_CMD[@]}" >"$LOG" 2>&1 </dev/null &
 BPID=$!
 set +m

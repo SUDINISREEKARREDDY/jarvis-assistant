@@ -45,6 +45,7 @@ voice, Run 7 measured and recommends `qwen3:4b-instruct-2507-q4_K_M`, chosen wit
 | Memories screen: add, edit, delete with confirmation, limits, never automatic (Run 7) | `frontend/src/__tests__/memories.test.jsx` |
 | Voice-mode sessions (short, speakable replies; style never saved) (Run 7) | `tests/test_voice_mode.py`, `voice/tests/test_backend_client.py` |
 | One-command live stack that stops only what it started (Run 7, with fakes) | `voice/tests/test_run_stack.py` |
+| Sentence streaming for models listed as non-reasoning (E7, Run 8); unlisted models keep the hold-back | `tests/test_stream_passthrough.py`, `voice/tests/test_daemon_passthrough.py` |
 
 ### Test counts (2026-12-10, Run 7, MEASURED)
 
@@ -70,8 +71,10 @@ report, not here.
   turns). The fix is to choose a non-reasoning model: `qwen3:4b-instruct-2507-q4_K_M` gives a median of 1.19 s (p90
   2.18 s) through the same backend. The expected end of speech → first spoken word is about 2.4 s; this is DERIVED
   from file measurements, not measured with a microphone.
-- **No sentence-by-sentence streaming yet for that model:** the reasoning hold-back releases its reply in one burst at
-  the end. Changing that needs a change to a protected file (proposal E7, not approved).
+- **Sentence streaming is opt-in per model (Run 8, E7):** with `JARVIS_STREAM_PASSTHROUGH_MODELS` set to the instruct
+  model, the first answer word arrived after 0.23 s and the first complete sentence after 0.77 s (medians, 18 turns,
+  MEASURED through the backend). If a model that does write reasoning were listed, its reasoning would be shown while
+  it streams; the list is empty by default and `run_stack.sh` only lists two measured models.
 - With `qwen3:4b`, a reply cut by the token limit before `</think>` can still contain reasoning (1 of 10 probe
   prompts in Run 6; 11 of 72 benchmark turns in Run 7, mostly how-tos). The recommended voice model never reasons.
 - The web interface is tested in jsdom and over HTTP, not in a real browser or with a screen reader.
@@ -134,8 +137,9 @@ Each point names the evidence; nothing here is claimed beyond what was tested or
   (1 of 10). Evidence: the probe file and `tests/test_reasoning_stream.py` (45 tests, plus 9 mutants all caught).
 - **Pick the model by measuring the path users feel.** Run 7 timed 216 turns through the real backend (not Ollama
   alone) and found that a non-reasoning model cut the first answer word from 11.4 s to 1.2 s with equal accuracy on
-  the factual prompts. It also showed that the Run 6 hold-back now limits streaming for such models. Evidence:
-  `tools/bench_voice_models.py` and its raw results.
+  the factual prompts. It also showed that the Run 6 hold-back now limits streaming for such models; Run 8 added an
+  explicit per-model pass-through list (empty by default), which moved the first complete sentence from 1.37 s to
+  0.77 s (medians). Evidence: `tools/bench_voice_models.py` and its raw results.
 - **Make "no" the default and test it.** The save flow, the voice "yes" allowlist and the shutdown path all decide No
   unless you clearly say yes; tests check that nothing reaches the database otherwise.
 - **Inject the device.** The microphone and speaker take an injected opener, so the whole live loop (push-to-talk,

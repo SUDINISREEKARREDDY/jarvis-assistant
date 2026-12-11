@@ -1,6 +1,6 @@
 # JARVIS architecture
 
-*Run 7 (2026-12-10), branch `run7`. This describes the code as it is, and says where something is untested.
+*Run 7 (2026-12-10), branch `run7`; updated in Run 8 (2026-12-11, branch `run8`). This describes the code as it is, and says where something is untested.
 Details: [`P1_API.md`](P1_API.md) (HTTP API), [`VOICE.md`](VOICE.md) (voice), [`TOOLS.md`](TOOLS.md) (agent tools),
 [`DECISIONS.md`](DECISIONS.md) (why).*
 
@@ -21,7 +21,7 @@ flowchart LR
         CHAT["chat_service<br/>/chat, /chat/stream, /sessions"]
         SESS["sessions<br/>in-memory, idle expiry"]
         SCAN["secret_scanner<br/>redaction"]
-        OLL["ollama_service<br/>streaming, fallback,<br/>reasoning hold-back (E6)"]
+        OLL["ollama_service<br/>streaming, fallback,<br/>reasoning hold-back (E6),<br/>pass-through list (E7)"]
         API["api/<br/>/conversations, /memories"]
         VAPI["api/voice<br/>/voice/* (off by default)"]
         AGENT["agent/<br/>router, registry, tiers,<br/>audit log"]
@@ -99,8 +99,8 @@ sequenceDiagram
         Note over D,B: the session was created with {"mode": "voice"} (Run 7):<br/>one style line asks for 1–3 short, plain sentences
         D->>B: POST /chat/stream (session)
         B->>O: /api/chat, stream
-        O-->>B: tokens (reasoning first, then "</think>", then the answer)
-        Note over B: E6: everything is held back until "</think>"<br/>or a normal end, so reasoning is never sent.<br/>A non-reasoning model (Run 7 voice model) is<br/>therefore released in one burst at the end
+        O-->>B: tokens (a reasoning model: reasoning, "</think>", then the answer)
+        Note over B: E6 (any model NOT listed): everything is held back until "</think>"<br/>or a normal end, so reasoning is never sent early.<br/>E7 (a model listed in JARVIS_STREAM_PASSTHROUGH_MODELS,<br/>e.g. the instruct voice model): passed through as it arrives,<br/>so the first sentence is spoken while the rest is written
         B-->>D: SSE start, delta…, done
     end
     D->>E: speak each sentence (Kokoro)
@@ -185,7 +185,7 @@ flowchart LR
 | Storage | owner-only modes, no symlinks, parameterised SQL, integrity checks, verified backups | `tests/test_storage*.py` and others |
 | Logs | IDs, codes, timings and counts only; never messages, replies, transcripts or audio | backend and `voice/tests/test_static.py` |
 | Microphone and speaker | permission flag + pinned library + typed `YES`; library imported lazily in one place; tests block it | `voice/tests/test_static.py`, `test_mic_source.py`, `test_speaker_sink.py`, `test_live_loop.py` |
-| Model reasoning | held back on the stream until `</think>` (E6); `strip_reasoning` on the non-stream path | `tests/test_reasoning_stream.py`, `voice/tests/test_daemon_reasoning.py` |
+| Model reasoning | held back on the stream until `</think>` (E6) for every model not in `JARVIS_STREAM_PASSTHROUGH_MODELS` (empty by default; E7); `strip_reasoning` on the non-stream path and for the final `done` reply | `tests/test_reasoning_stream.py`, `tests/test_stream_passthrough.py`, `voice/tests/test_daemon_reasoning.py`, `voice/tests/test_daemon_passthrough.py` |
 
 What is **not** a boundary yet: other processes running as the same macOS user can read the owner-only files
 (the database, the voice token). JARVIS assumes the user account itself is not compromised.

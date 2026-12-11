@@ -120,7 +120,8 @@ FAKE_BACKEND = textwrap.dedent('''\
         raise SystemExit(0)
     signal.signal(signal.SIGINT, on_int)
     env = {k: os.environ.get(k, "") for k in ("JARVIS_HOST", "JARVIS_PORT", "JARVIS_VOICE_ENABLED",
-           "JARVIS_AGENT_CONFIG_FILE", "JARVIS_PRIMARY_MODEL", "JARVIS_FALLBACK_MODEL")}
+           "JARVIS_AGENT_CONFIG_FILE", "JARVIS_PRIMARY_MODEL", "JARVIS_FALLBACK_MODEL",
+           "JARVIS_STREAM_PASSTHROUGH_MODELS")}
     open(os.path.join(state, "backend.env"), "w").write(json.dumps(env))
     open(os.path.join(state, "backend.pid"), "w").write(str(os.getpid()))
     class H(http.server.BaseHTTPRequestHandler):
@@ -256,7 +257,8 @@ def test_full_flow_starts_backend_runs_daemon_then_stops_the_backend_by_pid(rig)
     env = json.loads((st / "backend.env").read_text())          # written by our fake only
     assert env == {"JARVIS_HOST": "127.0.0.1", "JARVIS_PORT": str(rig["port"]), "JARVIS_VOICE_ENABLED": "true",
                    "JARVIS_AGENT_CONFIG_FILE": rig["env"]["JARVIS_AGENT_CONFIG_FILE"],
-                   "JARVIS_PRIMARY_MODEL": MODEL, "JARVIS_FALLBACK_MODEL": ""}
+                   "JARVIS_PRIMARY_MODEL": MODEL, "JARVIS_FALLBACK_MODEL": "",
+                   "JARVIS_STREAM_PASSTHROUGH_MODELS": MODEL}        # Run 8 (E7): built-in non-reasoning model
     ran = (st / "daemon.ran").read_text().split()
     assert ran[:3] == ["1", f"http://127.0.0.1:{rig['port']}", "True"]
     assert ran[3:] == ["--echo", "headphones", "--activation", "push_to_talk"]
@@ -325,3 +327,45 @@ def test_backend_that_never_gets_healthy_is_stopped(rig):
     pid = int((rig["state"] / "slow.pid").read_text())
     assert not alive(pid)
     assert not (rig["state"] / "daemon.ran").exists()
+
+
+# ------------------------------------------------------------------ Run 8 (E7): sentence streaming
+def test_passthrough_is_on_only_for_the_built_in_non_reasoning_models():
+    assert re.search(r'NON_REASONING_MODELS=\("qwen3:4b-instruct-2507-q4_K_M" "llama3.2:3b"\)', SRC)
+    assert 'NON_REASONING_MODELS=("qwen3:4b"' not in SRC and '"qwen3:4b")' not in SRC
+
+
+@pytest.mark.parametrize("model,expected", [(MODEL, MODEL), ("llama3.2:3b", "llama3.2:3b"), ("qwen3:4b", "<none>"),
+                                            ("qwen3:4b-instruct", "<none>"), ("llama3.2:3b-x", "<none>")])
+def test_dry_run_shows_the_passthrough_choice(rig, model, expected):
+    r = run(rig, "--dry-run", "--model", model)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"JARVIS_STREAM_PASSTHROUGH_MODELS={expected} (sentence streaming " in r.stdout
+    assert ("on: " if expected != "<none>" else "off: ") in r.stdout
+
+
+@pytest.mark.parametrize("value,shown", [("", "<none>"), ("qwen3:4b", "qwen3:4b"), (" a , b ", " a , b ")])
+def test_a_user_set_value_always_wins(rig, value, shown):
+    r = run(rig, "--dry-run", JARVIS_STREAM_PASSTHROUGH_MODELS=value)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"JARVIS_STREAM_PASSTHROUGH_MODELS={shown} (sentence streaming set by you)" in r.stdout
+
+
+@pytest.mark.parametrize("value", ["bad name", "a;rm -rf /", "a,$(x)", "a,,b"])
+def test_a_bad_user_value_is_refused(rig, value):
+    r = run(rig, "--dry-run", JARVIS_STREAM_PASSTHROUGH_MODELS=value)
+    assert r.returncode == 2 and "invalid JARVIS_STREAM_PASSTHROUGH_MODELS" in r.stderr
+
+
+def test_full_flow_passes_the_user_value_and_never_lists_qwen3_4b_by_itself(rig):
+    _Ollama.models = [MODEL, "qwen3:4b"]
+    try:
+        r1 = run(rig, "--model", "qwen3:4b")
+        env1 = json.loads((rig["state"] / "backend.env").read_text())
+        r2 = run(rig, JARVIS_STREAM_PASSTHROUGH_MODELS="")
+        env2 = json.loads((rig["state"] / "backend.env").read_text())
+    finally:
+        _Ollama.models = [MODEL]
+    assert r1.returncode == 0 and r2.returncode == 0, r1.stdout + r1.stderr + r2.stdout + r2.stderr
+    assert env1["JARVIS_PRIMARY_MODEL"] == "qwen3:4b" and env1["JARVIS_STREAM_PASSTHROUGH_MODELS"] == ""
+    assert env2["JARVIS_PRIMARY_MODEL"] == MODEL and env2["JARVIS_STREAM_PASSTHROUGH_MODELS"] == ""

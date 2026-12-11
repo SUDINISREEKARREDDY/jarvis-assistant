@@ -47,6 +47,15 @@ the first ``</think>`` or the normal end of the stream and releases only what
 and fallback rules are unchanged: a stream counts as started exactly when the Run 4
 filter would have shown text (``_StartDetector``). The payload, ``chat``/``_chat_once``,
 the final reply and what is saved are unchanged.
+
+Run 8 (exception E7, approved 2026-12-11, streaming path only): a model listed in
+``JARVIS_STREAM_PASSTHROUGH_MODELS`` (models measured not to write reasoning) starts
+``_ThinkFilter`` in its "after ``</think>``" state, so its answer streams as it is
+written; literal ``<think>…</think>`` blocks are still removed and a trailing partial
+tag is still held. Every model NOT in that list (the default list is empty) keeps the
+E6 hold-back exactly (fail closed). The payload, ``chat``/``_chat_once``,
+``strip_reasoning``, the final reply, what is saved and the retry/fallback rules
+(``_StartDetector``) are unchanged.
 """
 from __future__ import annotations
 
@@ -233,13 +242,18 @@ class _ThinkFilter:
     ``<think>…</think>`` blocks anywhere) the joined output equals ``strip_reasoning`` of the whole text
     exactly. If the model wrote a second stray ``</think>`` after answer text that was already released,
     the live text can differ from the final reply; the final ``done`` reply (``strip_reasoning``) is
-    authoritative and is what is saved."""
+    authoritative and is what is saved.
 
-    def __init__(self) -> None:
+    Run 8 (E7): ``passthrough=True`` (only for a model listed in ``JARVIS_STREAM_PASSTHROUGH_MODELS``) starts in
+    the "after ``</think>``" state: nothing is held back waiting for a closing tag, everything else above
+    applies. The default is the E6 hold-back."""
+
+    def __init__(self, passthrough: bool = False) -> None:
         self._held: List[str] = []                  # pre state: every chunk, kept to release them faithfully
         self._buf = ""
         self._ws = ""                               # text state: trailing whitespace held back
-        self._state = "pre"                          # pre | start | think_lead | text | think_mid
+        # pre | start | think_lead | text | think_mid; E7: a pass-through model starts as if after </think>
+        self._state = "start" if passthrough is True else "pre"
 
     @property
     def held_chars(self) -> int:
@@ -540,9 +554,15 @@ class OllamaService:
                     continue
                 raise
 
+    def _passthrough(self, model: str) -> bool:
+        """E7: True only for a model listed in ``JARVIS_STREAM_PASSTHROUGH_MODELS`` (``x`` = ``x:latest``)."""
+        listed = {_normalise_model_name(m) for m in self._settings.stream_passthrough_models}
+        return _normalise_model_name(model) in listed
+
     async def _stream_once(self, model: str, plan: "PromptPlan") -> AsyncIterator[Union[str, _Reply, object]]:
         """One streaming request (NDJSON lines). Yields ``_STARTED`` once (when the Run 4 filter would have
-        shown text), deltas (reasoning held back, see ``_ThinkFilter``), then one ``_Reply``."""
+        shown text), deltas (reasoning held back, see ``_ThinkFilter``; E7: passed through as they arrive for
+        a listed model), then one ``_Reply``."""
         from backend.context import NUM_CTX, RESPONSE_RESERVE
 
         payload: Dict[str, Any] = {
@@ -557,7 +577,7 @@ class OllamaService:
         parts: List[str] = []
         shown = 0
         done: Optional[Dict[str, Any]] = None
-        filt = _ThinkFilter()
+        filt = _ThinkFilter(passthrough=self._passthrough(model))         # E7: listed models only
         start, started = _StartDetector(), False
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as response:

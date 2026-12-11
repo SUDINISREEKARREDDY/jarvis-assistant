@@ -252,7 +252,61 @@ three short, plain sentences … no markdown …". Nothing else changes; the lin
 benchmark it cut reply length (median 104 → 84.5 characters), the first-word time (1.64 → 1.19 s) and markdown
 (2 → 0) for the recommended model.
 
-**Not yet streamed sentence by sentence.** The Run 6 fix (E6) holds back all streamed text until `</think>` or the end
-of the reply, so a model that never reasons is released in one burst. Passing such a model's text straight through
-needs a change to the protected `backend/ollama_service.py` (proposal E7 in the Run 7 report). Ollama's model
+**Sentence streaming:** see §11 (Run 8, E7). Without it, the Run 6 fix (E6) holds back all streamed text until
+`</think>` or the end of the reply, so a model that never reasons is released in one burst. Ollama's model
 capabilities cannot tell the two kinds apart (it lists `thinking` for the instruct model too).
+
+## 11. Sentence streaming for models that do not reason (Run 8, exception E7, 2026-12-11)
+
+**What it does.** A model listed in `JARVIS_STREAM_PASSTHROUGH_MODELS` has its reply passed to the web page and the
+voice daemon as it is written, so the daemon starts speaking the first sentence while the rest is still being
+generated. Every model that is not listed keeps the Run 6 hold-back (nothing before `</think>` is ever sent). The
+list is **empty by default**: nothing changes unless you set it.
+
+**How to enable.**
+
+```bash
+JARVIS_PRIMARY_MODEL=qwen3:4b-instruct-2507-q4_K_M \
+JARVIS_STREAM_PASSTHROUGH_MODELS=qwen3:4b-instruct-2507-q4_K_M \
+JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=$HOME/Desktop/JARVIS-Development/jarvis-config/agent.json ./run.sh
+```
+
+- Comma-separated model names (`a,b`), spaces around names are ignored. An invalid name, an empty entry (`a,,b` or a
+  trailing comma), a name listed twice or more than 16 names stop the backend with a message.
+- `name` and `name:latest` are the same model; otherwise matching is exact (no prefixes).
+- `voice/run_stack.sh` sets it for you ONLY when the chosen model is `qwen3:4b-instruct-2507-q4_K_M` or
+  `llama3.2:3b` (measured not to reason in Run 7 and Run 8), never for `qwen3:4b`. If you set the variable yourself,
+  even to empty (`JARVIS_STREAM_PASSTHROUGH_MODELS=`), your value is used. `--dry-run` prints the choice.
+
+**Which models.** Only models you have measured not to write reasoning: today `qwen3:4b-instruct-2507-q4_K_M`
+(0 of 72 Run 7 turns and 0 of 36 Run 8 turns with reasoning) and `llama3.2:3b` (0 of 72 in Run 7). **Never list
+`qwen3:4b`**: it writes its reasoning without an opening tag (11 of 12 Run 8 turns).
+
+**The risk.** If you list a model that does write reasoning, that reasoning is shown and spoken while it streams,
+because nothing in the text says it is reasoning until `</think>` arrives. What is still protected: a literal
+`<think>…</think>` block is removed, a partial tag at the end of a chunk is held, the `</think>` tag itself is never
+shown, and the final reply (`done`) and the saved transcript are always `strip_reasoning` of the whole text.
+
+**One token after the full stop.** The daemon's sentence splitter must not cut "Dr." or "3.5", so a sentence is
+complete for it when the next token arrives (about 45 ms at the measured 22 tokens/s, DERIVED). A one-sentence
+reply is spoken at the end of the reply.
+
+**MEASURED (Run 8, 2026-12-11, real backend in-process, real Ollama 0.34.2, voice mode;
+`deliverables/RUN8_PASSTHROUGH_BENCH.md`):**
+
+| model, voice mode | pass-through | first answer word median / p90 | first complete sentence median / p90 | whole reply median | reasoning streamed |
+|---|---|---|---|---|---|
+| `qwen3:4b-instruct-2507-q4_K_M` (18 turns) | off | 1.37 s / 1.96 s | 1.37 s / 1.96 s | 1.37 s | 0 |
+| `qwen3:4b-instruct-2507-q4_K_M` (18 turns) | **on** | **0.23 s / 0.23 s** | **0.77 s / 1.40 s** | 1.54 s | 0 |
+| `qwen3:4b` (12 turns) | off | 14.46 s / 49.25 s | 15.51 s / 49.71 s | 16.74 s | 0 |
+
+Real-model file demo (`voice/run_voice.sh --demo --model qwen3:4b-instruct-2507-q4_K_M [--passthrough]
+--extra-question "Explain in three short sentences how a rainbow forms."`), end of speech → first audio, MEASURED,
+one run each: a three-sentence reply **3.12 s off → 2.58 s on**; a one-sentence reply (cold model) 2.67 s off,
+2.69 s on (a one-sentence reply is complete only at its end, so it gains nothing). Expected end of speech → first
+spoken word with pass-through ON: ≈ 2.0 s median / 2.6 s p90 (DERIVED: Phase 0 file costs 1.24 s + the measured
+first sentence). Not a real-room figure.
+
+The demo's daemon reaches the in-process backend through a streaming transport (Run 8); httpx's `ASGITransport`
+delivers a response only at its end, which hid any streaming in the Run 6/7 demos. `voice/run_stack.sh` uses a
+real socket, which streams.

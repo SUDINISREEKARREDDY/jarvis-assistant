@@ -14,6 +14,10 @@
 * Prompt texts are fixed and harmless; reply texts are kept in the JSON for the quality review (they are
   model output for these fixed prompts, no personal data).
 * ``--idle-gate``: wait (polling ``/api/ps`` once a minute, up to 60 min) until Ollama has nothing loaded.
+* Run 8 (E7): ``--passthrough`` lists the benchmarked model in ``stream_passthrough_models`` (sentence
+  streaming); ``first_sentence_s`` is when the streamed deltas first held a complete sentence (a sentence end
+  followed by more text, as the voice daemon's splitter needs) or the ``done`` event if that came first.
+  ``--headline fact1,explain1 --headline-runs 3``: those prompts run more often than ``--runs``.
 * Client use of Ollama only: nothing is pulled, configured or unloaded.
 """
 from __future__ import annotations
@@ -241,6 +245,13 @@ async def one_turn(app, http: httpx.AsyncClient, tee: TeeTransport, text: str,
     await http.post(f"/sessions/{sid}/decision", json={"save": False})
     evs = res["events"]
     deltas = [(t, d["text"]) for t, e, d in evs if e == "delta"]
+    first_sentence = None
+    shown = ""
+    for t, piece in deltas:
+        shown += piece
+        if _RAW_SENTENCE.search(shown):
+            first_sentence = t
+            break
     final = next(((t, d) for t, e, d in evs if e in ("done", "error", "cancelled")), (None, None))
     rec = tee.records[n_before] if len(tee.records) > n_before else {}
     done = rec.get("done") or {}
@@ -256,6 +267,9 @@ async def one_turn(app, http: httpx.AsyncClient, tee: TeeTransport, text: str,
         "end_event": end_event,
         "error_code": (final[1] or {}).get("code") if end_event == "error" else None,
         "first_answer_word_s": round(deltas[0][0], 3) if deltas else None,
+        # Run 8: when the daemon could hand the first sentence to TTS (a complete sentence in the deltas, else done)
+        "first_sentence_s": (round(first_sentence, 3) if first_sentence is not None
+                             else (round(final[0], 3) if final[0] is not None and end_event == "done" else None)),
         "total_s": round(final[0], 3) if final[0] is not None else None,
         "raw_first_token_s": round(raw_first, 3) if raw_first is not None else None,
         # when Ollama's raw output first held a complete sentence (for a model without reasoning this is when a
@@ -275,7 +289,8 @@ async def one_turn(app, http: httpx.AsyncClient, tee: TeeTransport, text: str,
     }
 
 
-async def bench_model(model: str, runs: int, mode: Optional[str]) -> List[Dict[str, Any]]:
+async def bench_model(model: str, runs: int, mode: Optional[str], passthrough: bool = False,
+                      headline: Optional[List[str]] = None, headline_runs: int = 0) -> List[Dict[str, Any]]:
     from backend.config import Settings
     from backend.main import create_app
 
@@ -286,20 +301,25 @@ async def bench_model(model: str, runs: int, mode: Optional[str]) -> List[Dict[s
     try:
         db = os.path.join(os.path.realpath(tmp), "data", "jarvis.db")
         app = create_app(Settings(db_path=db, primary_model=model, fallback_model=None, request_timeout=180,
-                                  log_level="WARNING"), transport=tee)
+                                  log_level="WARNING",
+                                  stream_passthrough_models=(model,) if passthrough else ()), transport=tee)
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                          base_url="http://127.0.0.1:8001") as http:
                 warm = await one_turn(app, http, tee, "Hi.", mode)          # loads the model; not recorded
                 print(f"[{model}] warm-up: {warm['end_event']} total={warm['total_s']}s", flush=True)
-                for run in range(1, runs + 1):
+                for run in range(1, max(runs, headline_runs) + 1):
                     for p in PROMPTS:
+                        if run > runs and p["id"] not in (headline or []):
+                            continue
                         row = await one_turn(app, http, tee, p["text"], mode)
                         row.update({"model": model, "mode": mode or "default", "run": run,
+                                    "passthrough": passthrough,
                                     "prompt_id": p["id"], "kind": p["kind"], "prompt": p["text"],
                                     "quality": quality(row["reply"], p)})
                         rows.append(row)
                         print(f"[{model}] run {run} {p['id']}: first={row['first_answer_word_s']}s "
+                              f"sentence={row['first_sentence_s']}s "
                               f"total={row['total_s']}s raw_first={row['raw_first_token_s']}s "
                               f"tps={row['tokens_per_s']} ok={row['quality']['passed']}", flush=True)
     finally:
@@ -322,6 +342,8 @@ def summarise(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "done": sum(1 for r in rows if r["end_event"] == "done"),
         "first_answer_word_s_median": med("first_answer_word_s"),
         "first_answer_word_s_p90": p90("first_answer_word_s"),
+        "first_sentence_s_median": med("first_sentence_s"),
+        "first_sentence_s_p90": p90("first_sentence_s"),
         "total_s_median": med("total_s"),
         "raw_first_token_s_median": med("raw_first_token_s"),
         "raw_first_sentence_s_median": med("raw_first_sentence_s"),
@@ -345,7 +367,14 @@ def main(argv=None) -> int:
     ap.add_argument("--mode", choices=["voice"], default=None)
     ap.add_argument("--out", required=True)
     ap.add_argument("--idle-gate", action="store_true")
+    ap.add_argument("--passthrough", action="store_true", help="Run 8 (E7): list the model for sentence streaming")
+    ap.add_argument("--headline", default="", help="comma-separated prompt ids that get --headline-runs runs")
+    ap.add_argument("--headline-runs", type=int, default=0)
     a = ap.parse_args(argv)
+    headline = [h.strip() for h in a.headline.split(",") if h.strip()]
+    unknown = [h for h in headline if h not in {p["id"] for p in PROMPTS}]
+    if unknown:
+        ap.error(f"unknown prompt ids: {unknown}")
     models = [m.strip() for m in a.models.split(",") if m.strip()]
     try:
         installed = ollama_installed()
@@ -362,9 +391,10 @@ def main(argv=None) -> int:
     started = time.strftime("%Y-%m-%d %H:%M:%S %Z")
     all_rows: List[Dict[str, Any]] = []
     for m in models:
-        all_rows += asyncio.run(bench_model(m, a.runs, a.mode))
+        all_rows += asyncio.run(bench_model(m, a.runs, a.mode, a.passthrough, headline, a.headline_runs))
     result = {"started": started, "finished": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
-              "mode": a.mode or "default", "runs": a.runs, "prompts": PROMPTS,
+              "mode": a.mode or "default", "runs": a.runs, "passthrough": a.passthrough,
+              "headline": headline, "headline_runs": a.headline_runs, "prompts": PROMPTS,
               "summary": {m: summarise([r for r in all_rows if r["model"] == m]) for m in models},
               "rows": all_rows}
     with open(a.out, "w", encoding="utf-8") as f:
