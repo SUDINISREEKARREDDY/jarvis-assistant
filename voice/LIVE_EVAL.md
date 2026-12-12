@@ -1,8 +1,18 @@
 # Live voice session (plan §6 Phase 1b + the live loop): guided script for the Product Owner
 
-**Status: prepared in Runs 4–6, never run.** JARVIS has never opened a microphone or played audio. D7 approves the
-live session in principle, but the engineer may not install the audio library, open a device or trigger the macOS
-prompt: you run every step below yourself, at the Mac. The session has two parts:
+**Status: run by the Product Owner on 2026-12-12, about 16:10–17:00 IST (OWNER-REPORTED).** Owner-run live session,
+push-to-talk, headphones, spoken replies worked, owner judged it good; no per-item results or timing recorded.
+- **Setup:** `voice/run_stack.sh --echo headphones` in Terminal.app on the MacBook Air, default input and output devices,
+  `qwen3:4b-instruct-2507-q4_K_M`.
+- **Reported:** the microphone and the speaker worked, JARVIS answered spoken questions by voice, and the owner said it
+  is "doing great".
+- **Not reported:** which items of the Step 5 table were tried, the delay to the first spoken word, and any result of
+  Part A.
+- **Still untested live:** speakers mode, the wake word, false wakes, the app launcher, barge-in, the save question and the
+  Stop forms. They are tested with fake devices and synthetic audio only.
+
+The engineer may not install the audio library, open a device or trigger the macOS prompt: you run every step below
+yourself, at the Mac. The session has two parts:
 
 - **Part A, measurements** (Steps 0–4, about 90 minutes, 60 of them unattended): wake word, false wakes and
   speech-to-text accuracy, with numbers only.
@@ -11,14 +21,15 @@ prompt: you run every step below yourself, at the Mac. The session has two parts
   form of Stop, the save question, headphones versus speakers, and a clean shutdown.
 - **Step 6** turns the permission off again.
 
-Use the repository copy that has the Run 7 code: the `run7` branch until its pull requests are merged (#1, then the
-Run 7 one), then `main`. Part B is now **one command**, `voice/run_stack.sh` (Run 7).
+Use a repository copy with the Run 8 code or newer (`main` has it since 2026-12-12). Part B is **one command**,
+`voice/run_stack.sh`.
 
 What it keeps: **numbers only.** Frames stay in memory and are discarded after each trial. No audio file, no clip
 folder, no transcript (you see only "word errors: 1/6  STT 240 ms"). The optional results file is a small JSON of
 counts and timings (owner-only permissions, never overwrites). The harness opens no network connection and does not
 talk to the JARVIS backend or Ollama. Code: `voice/live_eval.py`; a dry run with a fake source is tested
-(`voice/tests/test_live_eval.py`), the microphone part (`main()`) has never run.
+(`voice/tests/test_live_eval.py`), no result of its
+microphone part (`main()`) has been reported.
 
 ## Step 0: prepare (5 min)
 1. Close apps that use the microphone (calls, dictation, voice memos).
@@ -76,8 +87,8 @@ Other options: `--skip-wake`, `--skip-room`, `--skip-commands`.
 
 ## Step 5 (Part B, Run 6): the whole live loop (≈ 20 min)
 Code: `voice/live.py` (`LiveSession`) and `voice/daemon.py` (`main`), `SpeakerSink` in `voice/audio_io.py`. The whole
-loop is tested with fake devices (`voice/tests/test_live_loop.py`, `test_speaker_sink.py`); with real devices it has
-never run. Nothing is recorded: audio stays in memory; the backend keeps a conversation only after an explicit yes.
+loop is tested with fake devices (`voice/tests/test_live_loop.py`, `test_speaker_sink.py`); with real devices
+the owner ran it once, on 2026-12-12 (see Status). Nothing is recorded: audio stays in memory; the backend keeps a conversation only after an explicit yes.
 
 1. **Make sure Ollama is running** (`ollama serve` in another tab if it is not) and nothing old is running on port
    8001 (an older JARVIS: Ctrl-C in its terminal).

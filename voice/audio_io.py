@@ -4,7 +4,7 @@ Sources yield 16 kHz mono int16 frames; sinks take float32 PCM at any rate.
 
 * ``FileSource`` / ``ArraySource``: read a WAV file (stdlib ``wave``, read mode
   only) or an in-memory array. Used by tests and the file demo.
-* ``MicSource``: the live microphone. **Never opened so far.** Its stream opener
+* ``MicSource``: the live microphone. Never opened by the engineer or a test. Its stream opener
   is injected (tests use a fake); the default opener imports the audio library
   lazily (nothing here imports a microphone library at import time), the library
   is not installed in the default voice-env, and it refuses unless
@@ -138,7 +138,7 @@ class _LazyAudioLibrary:
 
 
 class MicSource(_LazyAudioLibrary, AudioSource):
-    """Live microphone input. Never opened in Runs 4–5 (the live session needs the Product Owner present).
+    """Live microphone input. Opened only in a live session that the Product Owner starts.
 
     * Opening requires ``allow_microphone=True`` (set only by ``JARVIS_VOICE_ALLOW_MICROPHONE=1``).
     * The stream opener is injected: ``opener(callback) -> (stream, samplerate, channels)`` where ``stream`` has

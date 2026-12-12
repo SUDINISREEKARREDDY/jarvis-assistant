@@ -308,3 +308,8 @@ Yes; exception E8: "Yes, approve E8 (Recommended)"; GitHub: push and open the pu
 2. **The live environment passes its own safety test.** The check forbade `_sounddevice*` even after the approved setup,
    but those files belong to `sounddevice` itself, so the test failed on the Mac where the live session was run. With the
    setup marker, exactly the four entries of the pinned version are now allowed; without it, nothing is, as before.
+3. **The live session is recorded exactly as the owner reported it.** Owner-run live session (2026-12-12, about 16:10–17:00
+   IST), push-to-talk, headphones, spoken replies worked, owner judged it good; no per-item results or timing recorded.
+   No checklist item is marked as passed and no delay is given. Documents keep four labels apart: MEASURED, DERIVED,
+   SYNTHETIC and OWNER-REPORTED. Still untested live: speakers mode, the wake word, false wakes, the app launcher, barge-in,
+   the save question and the Stop forms.

@@ -64,7 +64,7 @@ Sources: README "Security controls" and "Privacy", `docs/VOICE.md`, `docs/TOOLS.
    logged as an error.)
 2. **Session ids in the live daemon's terminal (C7).** The live entry point configured Python's *root* logger at INFO,
    so `httpx` printed each request line with its URL, for example `/sessions/<id>/cancel`. Session ids must never be
-   logged. Only the live daemon was affected, and it has never been run live. Now only the `jarvis.voice` logger
+   logged. Only the live daemon was affected, and it had not been run live before this fix. Now only the `jarvis.voice` logger
    prints. The new test failed before the fix, at INFO and at DEBUG.
 
 Rules that had no direct test before this review and have one now: the only listener is loopback, no unsafe

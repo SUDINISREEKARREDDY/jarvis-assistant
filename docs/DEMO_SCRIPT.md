@@ -1,7 +1,8 @@
 # JARVIS: a 3-minute demo
 
-*Run 8 (2026-12-12). It uses only features that are covered by tests or were run with the real models. The voice part
-runs on audio **files**: JARVIS has not been tested with a real microphone in a real room, so the demo does not claim it.*
+*Run 8 (2026-12-12), updated in Run 9. It uses only features that are covered by tests or were run with the real
+models. The voice part runs on audio **files**, because that is repeatable. The owner has also used JARVIS live once
+(push-to-talk, headphones); that session gave no measurements.*
 
 ## Before you start (about 5 minutes, off camera)
 
@@ -66,8 +67,10 @@ refused, and ends with `ALL PASSED`.
 Press Ctrl+C in terminal 1. Delete the demo database with `rm -r ~/jarvis-demo-data` when you no longer want it.
 
 ## Do not say
-- That it works in a noisy room, with your voice, or from across the room. Only synthetic speech was tested.
-- That the live microphone mode is finished. It is written and tested with fake devices; the first real session is still
-  to come ([`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md)).
+- That it works in a noisy room or from across the room, or any accuracy for a human voice. Only synthetic speech was
+  measured.
+- That every live feature is proven. One owner-run session with push-to-talk and headphones worked. Speakers mode, the
+  wake word, opening apps, barge-in, the save question and the Stop forms have not been checked live
+  ([`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md)).
 - A speed without its condition. On this Mac, with this model loaded, the first complete sentence of a voice-mode reply
   arrived 0.77 s after the question was sent (median of 18 turns; speech recognition and synthesis not included).

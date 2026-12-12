@@ -92,7 +92,8 @@ flowchart LR
 ```
 
 The live loop (Run 6) is tested end to end with **fake** microphone and speaker devices through the real backend
-(`voice/tests/test_live_loop.py`). It has never run with real devices.
+(`voice/tests/test_live_loop.py`). With real devices the owner ran it once (2026-12-12, push-to-talk, headphones):
+spoken replies worked; nothing was measured ([`VOICE.md`](VOICE.md) §8).
 
 ```mermaid
 sequenceDiagram

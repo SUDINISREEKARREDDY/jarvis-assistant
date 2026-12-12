@@ -1,6 +1,6 @@
 """The live voice session (Run 6, S2): microphone → state machine → backend → speaker.
 
-CODE ONLY so far: the engineer never runs it, nothing is installed by it, and in tests both devices are fakes
+The engineer never runs it, nothing is installed by it, and in tests both devices are fakes
 (the audio library stays blocked). The Product Owner starts it in the guided live session
 (``voice/run_voice.sh --live``, see voice/LIVE_EVAL.md part B), which refuses unless ``preflight`` passes:
 ``JARVIS_VOICE_ALLOW_MICROPHONE=1``, the pinned live library installed by ``voice/live_setup.sh`` (checked from

@@ -1,7 +1,7 @@
 # JARVIS: a local, privacy-first assistant for macOS
 
-*A portfolio overview, updated 2026-12-12 (Run 8, branch `run8`). The project README is [`../README.md`](../README.md);
-this page does not replace it. Every claim below is either tested (with the test named) or marked as untested.*
+*A portfolio overview, updated 2026-12-12 (Run 9, branch `run9`). The project README is [`../README.md`](../README.md);
+this page does not replace it. Every claim below is tested (with the test named), labelled as reported by the owner, or marked as untested.*
 
 ## What it is
 
@@ -12,7 +12,8 @@ JARVIS is a personal AI assistant that runs entirely on one Mac (built and teste
   stored; separate, explicit memories you manage yourself on a Memories screen (list, add, edit, delete with a
   confirmation).
 - **Voice** (a separate, optional process): "Hey JARVIS" or push-to-talk, local speech-to-text, streamed spoken
-  replies, barge-in and Stop. It has run on audio files only; see [Limitations](#honest-limitations).
+  replies, barge-in and Stop. Tested on audio files and fake devices, and used once live by the owner; see
+  [Limitations](#honest-limitations).
 - **A small agent** with risk tiers: time, date and time zone, simple arithmetic, unit conversion, status, opening one of
   four allowlisted apps, and searching and reading text files in one approved folder. No shell, no AppleScript, nothing
   above Tier 2.
@@ -66,9 +67,10 @@ report, not here.
 
 ## Honest limitations
 
-- **No real microphone or speaker has ever been used.** The live voice loop is wired and tested with fake devices
-  only. Real-room wake accuracy, false wakes per hour, real latency and echo behaviour are unmeasured until the
-  owner's guided session ([`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md)).
+- **One live session, no measurements (OWNER-REPORTED, 2026-12-12).** Owner-run live session, push-to-talk, headphones,
+  spoken replies worked, owner judged it good; no per-item results or timing recorded
+  ([`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md)). Still untested live: speakers mode, the wake word, false wakes, the app
+  launcher, barge-in, the save question and the Stop forms. Real-room accuracy and real latency are unmeasured.
 - **Voice accuracy numbers come from synthetic audio** (text-to-speech clips), not human speakers. In the Run 8 test
   (SYNTHETIC, 180 command sentences per condition) 0.8% of words were wrong in quiet and 3–6% at 10 dB above steady noise;
   the wake word was found in 95% of clean clips and in 61–85% at 5 dB; about one in five sound-alike phrases also woke it.
@@ -159,5 +161,5 @@ Each point names the evidence; nothing here is claimed beyond what was tested or
   conversations with failing engines. That found five defects that ordinary tests had missed, for example a reply with
   a Unicode line separator that cut the event stream in half. Evidence: `soak/`, `voice/tests/soak_voice.py`,
   `voice/tests/test_backend_client.py`.
-- **Write down what was not done.** Every run report lists what is untested; the live microphone session is a guided
-  script for the owner rather than something claimed.
+- **Write down what was not done.** Every run report lists what is untested. The live session is described only as
+  the owner reported it, without a number.

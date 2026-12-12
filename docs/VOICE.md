@@ -1,12 +1,12 @@
 # JARVIS voice
 
-Status: **Run 7 (branch `run7`)**; voice reply model and one-command start: §10 and §3.5. Everything below runs on audio files; the live microphone is
-prepared but has never been opened. D7 is approved in principle; the live session is run by the Product Owner
-(`voice/LIVE_EVAL.md`).
+Status: **Run 9 (branch `run9`)**; voice reply model and one-command start: §10 and §3.5. The automated tests run on audio
+files and fake devices. The Product Owner ran one live session on 2026-12-12 (§8): push-to-talk, headphones, spoken
+replies worked; nothing was measured.
 
 Specification: `deliverables/JARVIS_VOICE_PLAN.md` (the approved plan, outside the repo). Measurements:
-`deliverables/VOICE_BENCHMARKS.md`. All accuracy numbers so far come from **synthetic audio**; no microphone has
-ever been opened by JARVIS.
+`deliverables/VOICE_BENCHMARKS.md`. All accuracy numbers so far come from **synthetic audio**; the
+live session produced no numbers.
 
 ## 1. What it is
 - A separate local **voice daemon** (`voice/`, its own virtual environment outside the repo) that listens for
@@ -74,7 +74,7 @@ voice yet." and does nothing) or `chat` (the ordinary streamed turn). Tool turns
 
 ### 3.4 Live-evaluation harness (M6, `voice/live_eval.py`)
 The Phase 1b measurement tool (wake detection over 9 conditions, false wakes per hour, word error rate). Prepared and
-tested on arrays and fakes; never run with a microphone. See §8.
+tested on arrays and fakes; no result with a microphone has been reported. See §8.
 
 ## 3.5 Quickstart (Run 5): approved folder, agent config, backend
 - Approved folder: `~/JARVIS-Files` (0700, outside Desktop/Documents/Downloads, so no macOS prompt), with `hello.txt`.
@@ -193,7 +193,7 @@ states, or `offline`).
   speaking.
 - Shutdown (key `q`, end of input, SIGINT/SIGTERM): Stop, then the open voice session is ended and decided **No**,
   then the speaker and the microphone are closed. The whole loop is tested with fake devices through the real backend
-  (`voice/tests/test_live_loop.py`); with real devices it has never run.
+  (`voice/tests/test_live_loop.py`); the Product Owner ran it once with real devices (§8).
 
 ## 7. Licences
 See `voice/models.md` (manifest with SHA-256, sources, attribution). Key points: the openWakeWord pretrained model is
@@ -203,18 +203,25 @@ Kokoro Apache-2.0; Silero MIT; Whisper MIT; Piper is not used (D3).
 ## 8. Live evaluation (Product Owner session)
 Guided script: `voice/LIVE_EVAL.md` (install with `voice/live_setup.sh`, permission on, the 1b protocol with
 headphones or speakers and a push-to-talk fallback, results, permission off and verification, optional removal).
-Not run by the engineer: no microphone library has been installed and no device opened.
+The engineer installed no microphone library and opened no device; the Product Owner did both.
+
+**OWNER-REPORTED, 2026-12-12, about 16:10–17:00 IST:** owner-run live session, push-to-talk, headphones, spoken replies
+worked, owner judged it good; no per-item results or timing recorded. It used `voice/run_stack.sh --echo headphones` in
+Terminal.app on the MacBook Air, the default input and output devices and `qwen3:4b-instruct-2507-q4_K_M`.
+
+**Still untested live:** speakers mode, the wake word, false wakes, the app launcher, barge-in, the save question and the
+Stop forms. These are tested with fake devices and synthetic audio only.
 
 ## 9. Known limitations
 - All accuracy and latency numbers come from synthetic audio on files; real-room accuracy, real-microphone latency and
-  echo behaviour are untested.
+  echo behaviour are unmeasured.
 - Sound-alike names ("Charvi", "Jervis" …) can wake the pretrained model (34/112 near-miss clips fired in Phase 0); a
   wake only opens a listening window, and the long-term fix is a custom model with speaker verification (Phase 6).
 - On speakers (no headphones) barge-in by voice is limited; half-duplex raises the wake threshold while speaking.
-- Sentence-by-sentence speaking does not happen with a non-reasoning model yet: the Run 6 reasoning hold-back (E6)
-  releases its whole reply at the end of the stream (§10). Short voice replies keep this small (about 1.2 s median).
-- The live loop (Run 6) is wired and tested with fake devices only; real microphone, real speaker, real echo and
-  real latency are untested until the Product Owner's session (`voice/LIVE_EVAL.md`, Step 5).
+- Sentence-by-sentence speaking works only for models listed in `JARVIS_STREAM_PASSTHROUGH_MODELS` (§11). For every other
+  model the hold-back (E6) sends nothing before the reasoning or the reply ends.
+- The live loop has been used with a real microphone and speaker in one owner-run session (§8). What that session did not
+  report is listed there as untested.
 - Tools by voice: open an allowlisted app, search/read in approved folders (`~/JARVIS-Files`), time, status and help.
   Anything needing a confirmation is refused by voice for now.
 
