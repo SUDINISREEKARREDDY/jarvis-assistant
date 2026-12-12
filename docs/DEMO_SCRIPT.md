@@ -69,8 +69,8 @@ Press Ctrl+C in terminal 1. Delete the demo database with `rm -r ~/jarvis-demo-d
 ## Do not say
 - That it works in a noisy room or from across the room, or any accuracy for a human voice. Only synthetic speech was
   measured.
-- That every live feature is proven. One owner-run session with push-to-talk and headphones worked. Speakers mode, the
-  wake word, opening apps, barge-in, the save question and the Stop forms have not been checked live
+- That every live feature is proven. The owner ran two live sessions, with push-to-talk: spoken replies, opening Safari, barge-in with
+  Return, the Stop keys and saving by voice worked. Speakers mode, the wake word and interrupting by voice have not been checked live
   ([`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md)).
 - A speed without its condition. On this Mac, with this model loaded, the first complete sentence of a voice-mode reply
   arrived 0.77 s after the question was sent (median of 18 turns; speech recognition and synthesis not included).

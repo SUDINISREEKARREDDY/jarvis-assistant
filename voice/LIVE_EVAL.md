@@ -8,8 +8,16 @@ push-to-talk, headphones, spoken replies worked, owner judged it good; no per-it
   is "doing great".
 - **Not reported:** which items of the Step 5 table were tried, the delay to the first spoken word, and any result of
   Part A.
-- **Still untested live:** speakers mode, the wake word, false wakes, the app launcher, barge-in, the save question and the
-  Stop forms. They are tested with fake devices and synthetic audio only.
+
+**Second session, evening of 2026-12-12 (OWNER-REPORTED).** The owner went through seven steps and reported "all 7 worked":
+1. the time and sums asked by voice; 2. stop speaking with the `x` key; 3. barge-in by pressing Return while JARVIS speaks;
+4. stop listening by key and by voice; 5. "open Safari"; 6. "goodbye JARVIS", answered with "yes, save it", and the saved
+confirmation; 7. quit with `q`. No timings were recorded, and the set-up was not reported.
+- **One defect was found.** "Open Spotify" was answered with "I can't open apps", and "you just opened Safari" with "I have no
+  permission to open apps". Run 10 fixed the cause (`docs/TOOLS.md` §6.1); **the fix has not been tried live yet**: say "open
+  Spotify" and "open Photoshop" (Step 5, rows h and i).
+- **Still untested live:** the wake word, false wakes, speakers mode, interrupting by voice instead of with Return, the Stop
+  button in the web page, and every measurement of Part A. They are tested with fake devices and synthetic audio only.
 
 The engineer may not install the audio library, open a device or trigger the macOS prompt: you run every step below
 yourself, at the Mac. The session has two parts:
@@ -21,7 +29,7 @@ yourself, at the Mac. The session has two parts:
   form of Stop, the save question, headphones versus speakers, and a clean shutdown.
 - **Step 6** turns the permission off again.
 
-Use a repository copy with the Run 8 code or newer (`main` has it since 2026-12-12). Part B is **one command**,
+Use a repository copy with the Run 10 code: the owner's agent config now lists apps that older copies do not know. Part B is **one command**,
 `voice/run_stack.sh`.
 
 What it keeps: **numbers only.** Frames stay in memory and are discarded after each trial. No audio file, no clip
@@ -88,7 +96,7 @@ Other options: `--skip-wake`, `--skip-room`, `--skip-commands`.
 ## Step 5 (Part B, Run 6): the whole live loop (≈ 20 min)
 Code: `voice/live.py` (`LiveSession`) and `voice/daemon.py` (`main`), `SpeakerSink` in `voice/audio_io.py`. The whole
 loop is tested with fake devices (`voice/tests/test_live_loop.py`, `test_speaker_sink.py`); with real devices
-the owner ran it once, on 2026-12-12 (see Status). Nothing is recorded: audio stays in memory; the backend keeps a conversation only after an explicit yes.
+the owner ran it twice, on 2026-12-12 (see Status). Nothing is recorded: audio stays in memory; the backend keeps a conversation only after an explicit yes.
 
 1. **Make sure Ollama is running** (`ollama serve` in another tab if it is not) and nothing old is running on port
    8001 (an older JARVIS: Ctrl-C in its terminal).
@@ -124,8 +132,9 @@ the owner ran it once, on 2026-12-12 (see Status). Nothing is recorded: audio st
    | e | Return while it is speaking | it stops and listens (barge-in by push-to-talk) |
    | f | `s`, then `r`, then the page's **Stop listening**, then `r`, then Return and say "stop listening" | each time: the orange dot goes off, the page shows `muted`; only `r` or the page resumes, never your voice |
    | g | Return, "goodbye JARVIS", answer "yes, save it" | "Saved."; the conversation is in the page's saved list. Silence or "no" saves nothing |
-   | h | Return, "open Safari" | Safari opens: the **first real use of the app launcher** (only the four allowlisted apps; anything else is refused) |
-   | i | `q` (or Ctrl-C) | "Stopped."; the orange dot is off; an unsaved conversation is discarded |
+   | h | Return, "open Safari", then "open Spotify" if your agent config lists it | the app opens, and JARVIS says "Opening …". Then say "you just opened Safari": JARVIS must not deny it |
+   | i | Return, "open Photoshop" | "I can only open …" with the list from your agent config; nothing opens |
+   | j | `q` (or Ctrl-C) | "Stopped."; the orange dot is off; an unsaved conversation is discarded |
 5. **Optional: the wake word.** Restart (`q`, then the same `voice/run_stack.sh` command) with `--activation both` (Return still works) or `--activation wake_word`,
    then say "Hey JARVIS, what time is it?". A wake only opens a listening window.
 6. **Optional: speakers instead of headphones.** Restart (`q`, then `voice/run_stack.sh`) with `--echo speakers`. JARVIS then does not listen while

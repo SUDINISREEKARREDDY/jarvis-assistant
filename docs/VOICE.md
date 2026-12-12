@@ -1,12 +1,12 @@
 # JARVIS voice
 
-Status: **Run 9 (branch `run9`)**; voice reply model and one-command start: §10 and §3.5. The automated tests run on audio
-files and fake devices. The Product Owner ran one live session on 2026-12-12 (§8): push-to-talk, headphones, spoken
-replies worked; nothing was measured.
+Status: **Run 10 (branch `run10`)**; voice reply model and one-command start: §10 and §3.5. The automated tests run on audio
+files and fake devices. The Product Owner ran two live sessions on 2026-12-12 (§8): spoken replies, the Stop keys, barge-in
+with Return, opening Safari and saving by voice worked; nothing was measured.
 
 Specification: `deliverables/JARVIS_VOICE_PLAN.md` (the approved plan, outside the repo). Measurements:
 `deliverables/VOICE_BENCHMARKS.md`. All accuracy numbers so far come from **synthetic audio**; the
-live session produced no numbers.
+live sessions produced no numbers.
 
 ## 1. What it is
 - A separate local **voice daemon** (`voice/`, its own virtual environment outside the repo) that listens for
@@ -213,8 +213,19 @@ The engineer installed no microphone library and opened no device; the Product O
 worked, owner judged it good; no per-item results or timing recorded. It used `voice/run_stack.sh --echo headphones` in
 Terminal.app on the MacBook Air, the default input and output devices and `qwen3:4b-instruct-2507-q4_K_M`.
 
-**Still untested live:** speakers mode, the wake word, false wakes, the app launcher, barge-in, the save question and the
-Stop forms. These are tested with fake devices and synthetic audio only.
+**OWNER-REPORTED, evening of 2026-12-12:** the owner went through seven steps and reported "all 7 worked":
+1. the time and sums asked by voice; 2. stop speaking with the `x` key; 3. barge-in by pressing Return while JARVIS speaks;
+4. stop listening by key and by voice; 5. "open Safari"; 6. "goodbye JARVIS", answered with "yes, save it", and the saved
+confirmation; 7. quit with `q`. No timings were recorded.
+
+**Found in that session, fixed in Run 10:** "open Spotify" was answered with "I can't open apps", and "you just opened Safari" with "I
+have no permission to open apps". The language model had made up both answers, because no rule matched and its prompt did not mention
+the tools. Now the code refuses an app that is not allowed and names the allowed ones, and in voice mode the model is told what the
+tools can do and just did (`TOOLS.md` §6.1). The fix is tested with fake devices, and the new prompt once with the real model on typed
+text; it has not been tried live.
+
+**Still untested live:** the wake word, false wakes, speakers mode, interrupting by voice and the Stop button in the web page. These
+are tested with fake devices and synthetic audio only.
 
 ## 9. Known limitations
 - All accuracy and latency numbers come from synthetic audio on files; real-room accuracy, real-microphone latency and
@@ -224,8 +235,8 @@ Stop forms. These are tested with fake devices and synthetic audio only.
 - On speakers (no headphones) barge-in by voice is limited; half-duplex raises the wake threshold while speaking.
 - Sentence-by-sentence speaking works only for models listed in `JARVIS_STREAM_PASSTHROUGH_MODELS` (§11). For every other
   model the hold-back (E6) sends nothing before the reasoning or the reply ends.
-- The live loop has been used with a real microphone and speaker in one owner-run session (§8). What that session did not
-  report is listed there as untested.
+- The live loop has been used with a real microphone and speaker in two owner-run sessions (§8). What they did not cover is
+  listed there as untested.
 - Tools by voice: open an allowlisted app, search/read in approved folders (`~/JARVIS-Files`), time, status and help.
   Anything needing a confirmation is refused by voice for now.
 

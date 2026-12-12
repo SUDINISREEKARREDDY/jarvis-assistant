@@ -1,6 +1,6 @@
 # JARVIS: a local, privacy-first assistant for macOS
 
-*A portfolio overview, updated 2026-12-12 (Run 9, branch `run9`). The project README is [`../README.md`](../README.md);
+*A portfolio overview, updated 2026-12-12 (Run 10, branch `run10`). The project README is [`../README.md`](../README.md);
 this page does not replace it. Every claim below is tested (with the test named), labelled as reported by the owner, or marked as untested.*
 
 ## What it is
@@ -12,10 +12,10 @@ JARVIS is a personal AI assistant that runs entirely on one Mac (built and teste
   stored; separate, explicit memories you manage yourself on a Memories screen (list, add, edit, delete with a
   confirmation).
 - **Voice** (a separate, optional process): "Hey JARVIS" or push-to-talk, local speech-to-text, streamed spoken
-  replies, barge-in and Stop. Tested on audio files and fake devices, and used once live by the owner; see
+  replies, barge-in and Stop. Tested on audio files and fake devices, and used live by the owner in two sessions; see
   [Limitations](#honest-limitations).
-- **A small agent** with risk tiers: time, date and time zone, simple arithmetic, unit conversion, status, opening one of
-  four allowlisted apps, and searching and reading text files in one approved folder. No shell, no AppleScript, nothing
+- **A small agent** with risk tiers: time, date and time zone, simple arithmetic, unit conversion, status, opening
+  allowlisted apps (four by default, four more if you list them), and searching and reading text files in one approved folder. No shell, no AppleScript, nothing
   above Tier 2.
 
 See it in three minutes: [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md). Diagrams: [`ARCHITECTURE.md`](ARCHITECTURE.md).
@@ -50,16 +50,17 @@ voice, Run 7 measured and recommends `qwen3:4b-instruct-2507-q4_K_M`, chosen wit
 | Voice-mode sessions (short, speakable replies; style never saved) (Run 7) | `tests/test_voice_mode.py`, `voice/tests/test_backend_client.py` |
 | One-command live stack that stops only what it started (Run 7, with fakes) | `voice/tests/test_run_stack.py` |
 | Sentence streaming for models listed as non-reasoning (E7, Run 8); unlisted models keep the hold-back | `tests/test_stream_passthrough.py`, `voice/tests/test_daemon_passthrough.py` |
+| Apps that are not allowed are refused by the code with the live list; the model knows what the tools can do and did (Run 10) | `tests/test_app_refusals.py`, `tests/test_voice_capabilities.py` |
 | Local tools: arithmetic without `eval`, unit conversion, date and time zone (Run 8) | `tests/test_agent_local_tools.py` |
 | Security rules mapped to the tests that check them; static checks (Run 8) | [`SECURITY_EVIDENCE.md`](SECURITY_EVIDENCE.md), `tests/test_security_static.py` |
 | Fuzzing and simulated long runs; failures of the speech engines (Run 8) | `soak/`, `tests/test_fuzz_backend.py`, `voice/tests/test_soak.py`, `test_fuzz.py`, `test_daemon_failures.py` |
 
-### Test counts (2026-12-12, Run 9, MEASURED)
+### Test counts (2026-12-12, Run 10, MEASURED)
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 2027 passed, 15 deselected |
-| Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 537 passed |
+| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 2155 passed, 15 deselected |
+| Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 538 passed |
 | Web interface | `cd frontend && npx vitest run` | 87 passed |
 
 The 15 deselected backend tests are live integration tests that need Ollama. Their result is in the run
@@ -67,10 +68,11 @@ report, not here.
 
 ## Honest limitations
 
-- **One live session, no measurements (OWNER-REPORTED, 2026-12-12).** Owner-run live session, push-to-talk, headphones,
-  spoken replies worked, owner judged it good; no per-item results or timing recorded
-  ([`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md)). Still untested live: speakers mode, the wake word, false wakes, the app
-  launcher, barge-in, the save question and the Stop forms. Real-room accuracy and real latency are unmeasured.
+- **Two live sessions, no measurements (OWNER-REPORTED, 2026-12-12).** First: push-to-talk, headphones, spoken replies worked. Then
+  a list of seven steps, of which the owner reported "all 7 worked": time and sums by voice, stopping the speech with a key, barge-in
+  with Return, stopping the listening by key and by voice, opening Safari, saving after "yes, save it", and quitting
+  ([`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md)). Still untested live: the wake word, false wakes, speakers mode, interrupting by
+  voice, and the Run 10 fix below. Real-room accuracy and real latency are unmeasured.
 - **Voice accuracy numbers come from synthetic audio** (text-to-speech clips), not human speakers. In the Run 8 test
   (SYNTHETIC, 180 command sentences per condition) 0.8% of words were wrong in quiet and 3–6% at 10 dB above steady noise;
   the wake word was found in 95% of clean clips and in 61–85% at 5 dB; about one in five sound-alike phrases also woke it.
@@ -170,5 +172,9 @@ Each point names the evidence; nothing here is claimed beyond what was tested or
   conversations with failing engines. That found five defects that ordinary tests had missed, for example a reply with
   a Unicode line separator that cut the event stream in half. Evidence: `soak/`, `voice/tests/soak_voice.py`,
   `voice/tests/test_backend_client.py`.
-- **Write down what was not done.** Every run report lists what is untested. The live session is described only as
-  the owner reported it, without a number.
+- **Use it, then fix what it says.** In the second live session "open Safari" worked, but "open Spotify" got "I can't open apps". The
+  permission system was fine: no rule matched, so the language model answered, and it did not know that tools exist. Now the code
+  itself refuses and names the allowed apps, and the model is told what the tools can do and just did. Evidence:
+  `tests/test_app_refusals.py`, `tests/test_voice_capabilities.py`; not yet retried live.
+- **Write down what was not done.** Every run report lists what is untested. The live sessions are described only as
+  the owner reported them, without a number.

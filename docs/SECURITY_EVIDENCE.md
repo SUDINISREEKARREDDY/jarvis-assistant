@@ -4,8 +4,8 @@
 prove it. `tests/test_security_evidence.py` fails if a name below no longer exists;
 `.venv/bin/python -m tools.security_evidence` runs every mapped test.*
 
-**What this is not:** an outside audit. The rules, the code and the tests were written in the same project, and the live
-microphone session has not happened yet.
+**What this is not:** an outside audit. The rules, the code and the tests were written in the same project, and in the
+two live microphone sessions (2026-12-12) the owner checked that things work, not that they are secure.
 
 ## Rules that could not be verified
 

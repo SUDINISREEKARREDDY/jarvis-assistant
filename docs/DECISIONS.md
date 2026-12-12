@@ -353,3 +353,7 @@ Reproduced offline: "open Spotify" matched no rule, and the model's prompt said 
    "YouTube" were typed by the owner in addition to the listed choices. Only the fixed `open -b <id>` command is used.
 5. **"Open cloud", "open clawed" and "open Clod" open Claude.** The recogniser wrote a bare "open Claude" that way for all three test
    voices, never correctly. An app opened by mistake is easy to close. "Open the cloud" is not affected.
+6. **The second live session is recorded as reported.** On the evening of 2026-12-12 the owner went through seven steps and said "all 7
+   worked" (listed in `VOICE.md` §8). The documents that called these items untested were corrected. Still untested live: the wake word,
+   false wakes, speakers mode, interrupting by voice, the page's Stop button and the Run 10 fix. `README.md` is not changed in this
+   run; its table still says "not yet tried live" for some of them, and the Run 10 report has the corrected lines.

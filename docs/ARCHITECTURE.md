@@ -92,8 +92,8 @@ flowchart LR
 ```
 
 The live loop (Run 6) is tested end to end with **fake** microphone and speaker devices through the real backend
-(`voice/tests/test_live_loop.py`). With real devices the owner ran it once (2026-12-12, push-to-talk, headphones):
-spoken replies worked; nothing was measured ([`VOICE.md`](VOICE.md) §8).
+(`voice/tests/test_live_loop.py`). With real devices the owner ran it twice (2026-12-12): spoken replies,
+opening Safari, barge-in with Return, the Stop keys and saving by voice worked; nothing was measured ([`VOICE.md`](VOICE.md) §8).
 
 ```mermaid
 sequenceDiagram
@@ -190,7 +190,7 @@ flowchart LR
             OL["Ollama :11434"]
         end
         DATA[("data/<br/>owner-only")]
-        OS["macOS apps<br/>(4 allowlisted)"]
+        OS["macOS apps<br/>(allowlisted)"]
     end
 
     NET -. "no listener; no outbound calls" .- BE
