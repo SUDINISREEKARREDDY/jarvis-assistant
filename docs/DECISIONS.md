@@ -305,3 +305,6 @@ Yes; exception E8: "Yes, approve E8 (Recommended)"; GitHub: push and open the pu
    client. Nothing else in the file changed. Tests in `tests/test_stream_line_splitting.py`: a reply holding a raw U+0085,
    U+2028 or U+2029 arrives whole, and ordinary streams give exactly the lines httpx gave. The characters were only ever
    produced with a fake stream; a real Ollama has not been seen sending them.
+2. **The live environment passes its own safety test.** The check forbade `_sounddevice*` even after the approved setup,
+   but those files belong to `sounddevice` itself, so the test failed on the Mac where the live session was run. With the
+   setup marker, exactly the four entries of the pinned version are now allowed; without it, nothing is, as before.

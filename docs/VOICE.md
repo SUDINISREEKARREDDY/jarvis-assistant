@@ -174,6 +174,7 @@ states, or `offline`).
   buffer (tested; with the fake opener the reader wakes in well under 1 ms).
 - The default voice-env must contain no microphone library (static test). After `voice/live_setup.sh`, only the pinned
   `sounddevice` is allowed, and tests still block importing it.
+  The rules are in `voice/tests/env_rules.py` and are tested on fake folders for both states (Run 9).
 
 ### 6.6 Live loop and speaker (Run 6, `voice/live.py`, `SpeakerSink`)
 - `SpeakerSink` mirrors `MicSource`: injected output opener; the same single lazy library loader

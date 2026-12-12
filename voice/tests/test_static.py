@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from conftest import BLOCKED_INPUT_LIBS, VOICE
+from env_rules import input_library_problems
 
 # Development tools that are NOT part of the daemon (never imported by it): may write demo output.
 DEV_ONLY = {"demo_file_conversation.py"}
@@ -85,20 +86,13 @@ def test_importing_every_voice_module_loads_no_input_library():
 def test_no_microphone_library_installed_in_voice_env():
     """The DEFAULT voice-env has no input library at all. Run 5: the Product Owner's live session may add exactly
     the pinned ``sounddevice`` (voice/live_setup.sh, which writes ``<venv>/.jarvis-live-setup``); then that one
-    library, at the pinned version, is allowed and everything else stays forbidden. Tests still block importing
-    it (conftest), so no test can open a device even in the live environment."""
+    library, at the pinned version, is allowed and everything else stays forbidden (the rules are in env_rules.py and
+    are tested on fake folders in test_env_rules.py). Tests still block importing it (conftest), so no test can open a
+    device even in the live environment."""
     site = Path(importlib.util.find_spec("numpy").origin).parents[1]
-    never = [p.name for lib in ("_sounddevice", "pyaudio", "PyAudio", "soundcard", "pvrecorder",
-                                "speech_recognition", "SpeechRecognition", "torch", "soundfile")
-             for p in site.glob(f"{lib}*")]
-    assert never == []
-    sd = [p.name for p in site.glob("sounddevice*")]
     marker = Path(sys.prefix) / ".jarvis-live-setup"
-    if not marker.exists():
-        assert sd == [], "sounddevice is installed without the live-session marker"
-    else:
-        pinned = re.search(r"^sounddevice==([\w.]+)", (VOICE / "requirements-voice-live.txt").read_text(), re.M)
-        assert any(n == f"sounddevice-{pinned.group(1)}.dist-info" for n in sd), sd
+    pinned = re.search(r"^sounddevice==([\w.]+)", (VOICE / "requirements-voice-live.txt").read_text(), re.M).group(1)
+    assert input_library_problems(site, marker.exists(), pinned) == []
 
 
 def test_live_setup_installs_only_the_pinned_file():
