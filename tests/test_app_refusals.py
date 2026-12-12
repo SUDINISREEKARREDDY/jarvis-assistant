@@ -1,0 +1,125 @@
+"""Run 10 X1: "open <an app that is not allowed>" is answered by the code with the live list of allowed apps. Before, it fell
+through to the language model, which does not know about the tools and invented answers such as "I can't open apps"."""
+from __future__ import annotations
+
+import json
+import random
+
+import pytest
+
+from backend.agent.audit import AuditLog
+from backend.agent.config import AgentConfig
+from backend.agent.factory import build_agent
+from backend.agent.registry import ToolContext
+from backend.agent.router import APP_NAMES, RuleRouter
+from backend.config import Settings
+
+pytestmark = pytest.mark.anyio
+ONLY = "I can only open Safari, Notes, Calendar and Visual Studio Code."
+R = RuleRouter()
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def agent(tmp_path=None, **cfg):
+    launched = []
+    orch = build_agent(Settings(), config=AgentConfig(**cfg), audit=AuditLog(str(tmp_path / "audit") if tmp_path else None),
+                       launcher=lambda b: launched.append(b) or 0)
+    return orch, launched
+
+
+CTX = ToolContext("req-x1")
+
+REFUSED = [
+    "open Spotify", "Open Spotify.", "Hey JARVIS, open Spotify please", "can you open Spotify?", "open Spotify for me",
+    "now open Spotify", "I want you to open Spotify", "open up Spotify", "open the Spotify app", "open spotify", "launch WhatsApp",
+    "open Google Chrome", "open Chrome", "start Photoshop", "open Adobe Photoshop", "open terminal", "Open Terminal",
+    "open System Settings", "open system settings", "switch to Finder", "bring up Netflix", "open iMovie", "open Final Cut Pro",
+    "open 1Password", "open the weather app", "start the banking application", "open the app Figma", "open Calculator", "open messages",
+    "switch to the Slack app now",
+]
+
+
+@pytest.mark.parametrize("text", REFUSED)
+async def test_an_app_that_is_not_allowed_is_refused_with_the_list(tmp_path, text):
+    orch, launched = agent(tmp_path)
+    r = await orch.handle(text, CTX)
+    assert (r.kind, r.speech) == ("refused", ONLY) and launched == []
+    raw = (tmp_path / "audit" / "audit.jsonl").read_text()
+    line = json.loads(raw)
+    assert (line["tool"], line["tier"], line["result_code"]) == ("open_application", None, "invalid_arguments")
+    assert "args_digest" in line
+    for word in ("potify", "hrome", "hotoshop", "erminal", "igma", "eather"):                 # a digest only, never the name
+        assert word not in raw
+
+
+@pytest.mark.parametrize("text", [
+    "start a timer", "open a conversation", "switch to a calmer tone", "switch to a comma tone", "show me the weather",
+    "open the door", "open the window", "start the music", "start the meeting", "start music", "switch to Hindi", "Switch to English.",
+    "switch to French please", "start Monday", "start in January", "switch to Celsius", "open a bank account", "launch a rocket",
+    "start over", "start again", "open your mind", "open an app", "open another app", "start this app", "open up", "open", "start",
+    "open the pod bay doors", "bring up the topic of Spotify", "open Spotify and play some jazz", "how do I open Spotify",
+    "you just opened Safari", "you opened Spotify", "open the document", "show me Spotify", "start counting to ten",
+    "open questions in physics", "open the Bible", "launch party ideas", "open " + "Very " * 30 + "Long", "switch to the metric system", "open /bin/sh app",
+    "open ../../Terminal app", "open one two three four five app",
+])
+async def test_ambiguous_and_other_requests_still_go_to_the_model(text):
+    orch, launched = agent()
+    assert (await orch.handle(text, CTX)).kind == "chat" and launched == []
+
+
+@pytest.mark.parametrize("text,app", [
+    ("open Safari", "Safari"), ("launch notes", "Notes"), ("open my calendar", "Calendar"), ("start vs code", "Visual Studio Code"),
+    ("show me the notes app", "Notes"), ("open Safari for me", "Safari"), ("now open Safari", "Safari"), ("open the Safari app", "Safari"),
+    ("please open up Notes again", "Notes"),
+    ("open vs code for me", "Visual Studio Code"), ("open the safari app", "Safari"),
+])
+async def test_allowed_apps_open(text, app):
+    orch, launched = agent()
+    r = await orch.handle(text, CTX)
+    assert (r.kind, r.speech) == ("tool", f"Opening {app}.") and len(launched) == 1
+
+
+@pytest.mark.parametrize("apps,speech", [
+    (("Notes",), "I can only open Notes."), (("Notes", "Safari"), "I can only open Notes and Safari."),
+    ((), "I'm not allowed to open any apps."),
+])
+async def test_the_list_comes_from_the_configuration(apps, speech):
+    orch, launched = agent(apps=apps)
+    for text in ("open Spotify", "open Calendar"):
+        assert (await orch.handle(text, CTX)).speech == speech
+    assert launched == []
+
+
+async def test_a_turned_off_tool_says_so():
+    orch, launched = agent(enabled_tools=("get_time",))
+    r = await orch.handle("open Spotify", CTX)
+    assert (r.code, r.speech) == ("tool_not_enabled", "That ability is turned off.") and launched == []
+
+
+async def test_other_tools_keep_their_general_refusal():
+    orch, _ = agent()
+    r = await orch.registry.run("calculate", {"expression": "x"}, CTX)
+    assert (r.code, r.speech) == ("invalid_arguments", "I couldn't use that request safely.")
+
+
+async def test_random_names_never_launch_anything_that_is_not_allowed():
+    orch, launched = agent()
+    rnd = random.Random(101)
+    words = ["Open", "open", "Launch", "switch to", "the", "my", "app", "Spotify", "Safari", "terminal", ";", "rm -rf", "../", "-a", "$(x)", "‮",
+             "Notes", "com.apple.Terminal", "for me", "\n", "'", "Finder", "/bin/sh"]
+    kinds = set()
+    for _ in range(4000):
+        r = await orch.handle(" ".join(rnd.choice(words) for _ in range(rnd.randint(1, 6))), CTX)
+        kinds.add(r.kind)
+    assert {"chat", "refused", "tool"} <= kinds
+    assert set(launched) <= {"com.apple.Safari", "com.apple.Notes"}
+
+
+def test_the_router_passes_a_short_cleaned_name():
+    i = R.route("open the Spotify app for me")
+    assert (i.name, i.args, i.rule) == ("open_application", {"app": "Spotify"}, "rule:open_application")
+    assert R.route("open the Safari app").args == {"app": APP_NAMES["safari"]}

@@ -57,6 +57,7 @@ class ToolSpec:
     func: ToolFunc
     timeout_s: float = 5.0
     announce: bool = False                 # Tier 2 read: "Reading <name>." before it runs
+    invalid_speech: str = ""               # Run 10: said instead of the general refusal when the arguments don't fit
 
     @property
     def confirmation(self) -> str:
@@ -121,7 +122,7 @@ class Registry:
             return spec, js.validate(spec.parameters, args)
         except js.ArgumentError as e:
             log.info("tool %s refused reason=%s", spec.name, e.reason)
-            raise ToolRefused("invalid_arguments", "I couldn't use that request safely.") from None
+            raise ToolRefused("invalid_arguments", spec.invalid_speech or "I couldn't use that request safely.") from None
 
     # ------------------------------------------------------------------ execution
     async def run(self, name: Any, args: Any, ctx: ToolContext, *, confirmed_by: str = "none") -> ToolResult:

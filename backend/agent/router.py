@@ -217,6 +217,55 @@ def spoken_numbers(text: str) -> str:
     return _NUMBER_RUN.sub(_digits, text)
 
 
+# Run 10 (X1): "open <something that looks like an app>" never falls through to the language model, which does not know
+# the tools and used to invent an answer. An allowed app opens; any other name reaches the tool's strict allowlist, which
+# refuses it and names the allowed apps. Anything ambiguous ("start a timer", "switch to Hindi") stays a chat turn.
+_APP_REQUEST = re.compile(r"(?:(?:and|now|then|also|just|please|i want you to|i'd like you to|try to) )*"
+                          r"(?P<verb>open(?: up)?|launch|start(?: up)?|switch to|bring up) (?P<name>[^\n]{1,60})", re.I)
+_APP_TAIL = re.compile(r"(?:[ ,]+(?:for me|right now|now|again|instead|too|as well|please))+$", re.I)
+_APP_WORD = re.compile(r"(?:the )?(?:app|application) (?P<a>.+)|(?:the |my )?(?P<b>.+) (?:app|application)", re.I)
+_APP_SHAPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.&+'-]*(?: [A-Za-z0-9.&+'-]+){0,3}")
+_CAPITAL = re.compile(r"(?:[A-Z0-9]|[ie][A-Z])[A-Za-z0-9.&+'-]*")               # Spotify, 1Password, iMovie
+_NOT_A_NAME = frozenset("a an any another some this that these those your our his her their every which what no".split())
+# Recognised without a capital letter (the speech recogniser writes "Open terminal.").
+_KNOWN_APPS = frozenset("""spotify|youtube|youtube music|chrome|google chrome|firefox|brave|microsoft edge|opera|photoshop|adobe photoshop
+illustrator|lightroom|premiere|figma|canva|blender|slack|discord|zoom|microsoft teams|skype|whatsapp|telegram|messenger|instagram
+facebook|tiktok|twitter|netflix|prime video|vlc|itunes|imovie|garageband|xcode|pycharm|android studio|docker|postman|notion|obsidian
+evernote|outlook|microsoft word|excel|microsoft excel|powerpoint|onenote|keynote|facetime|apple music|calculator|finder|terminal|iterm
+activity monitor|system settings|system preferences|app store|chatgpt|claude|steam|minecraft|gmail|google maps|apple maps
+""".replace("\n", "|").strip("|").split("|"))
+# App names that are also everyday words: only right after "open" or "launch", without an article.
+_KNOWN_WORDS = frozenset("music mail messages photos maps reminders contacts settings word pages numbers podcasts preview teams".split())
+# Capitalised words that are not apps: "switch to Hindi", "start Monday".
+_NOT_APPS = frozenset("""monday tuesday wednesday thursday friday saturday sunday january february march april may june july august
+september october november december christmas easter diwali english hindi telugu tamil kannada malayalam marathi bengali gujarati
+punjabi urdu sanskrit french german spanish italian portuguese dutch russian chinese mandarin cantonese japanese korean arabic turkish
+polish swedish greek latin hebrew british american celsius fahrenheit kelvin i i'm over up here there now again""".split())
+
+
+def _app_request(t: str) -> Optional[str]:
+    """The app name if ``t`` asks to open something that looks like an app, else None."""
+    m = _APP_REQUEST.fullmatch(t)
+    if not m:
+        return None
+    name = _APP_TAIL.sub("", m.group("name")).strip()
+    said_app = _APP_WORD.fullmatch(name)
+    if said_app:
+        name = said_app.group("a") or said_app.group("b")
+    words, low = name.split(), name.lower()
+    if not words or words[0].lower() in _NOT_A_NAME:
+        return None
+    if low in APP_NAMES:
+        return APP_NAMES[low]
+    if not _APP_SHAPE.fullmatch(name):
+        return None
+    if said_app or low in _KNOWN_APPS or (low in _KNOWN_WORDS and m.group("verb").lower() in ("open", "launch")):
+        return name
+    if all(_CAPITAL.fullmatch(w) for w in words) and not any(w.lower() in _NOT_APPS for w in words):
+        return name
+    return None
+
+
 class RuleRouter:
     def route(self, text: str) -> Intent:
         c = control_normalise(text)
@@ -230,6 +279,9 @@ class RuleRouter:
             m = pat.fullmatch(t)
             if m:
                 return Intent("tool", tool, args(m), rule=f"rule:{tool}")
+        app = _app_request(t)
+        if app is not None:
+            return Intent("tool", "open_application", {"app": app}, rule="rule:open_application")
         digits = spoken_numbers(t)
         for variant in (digits, re.sub(r"\bminus (?=\d)", "-", digits, flags=re.I)):
             if variant == t:

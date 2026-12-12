@@ -81,10 +81,15 @@ async def test_voice_tool_turns_end_to_end(tmp_path):
         await say(d, "open Terminal", wake=False)
         await settle(d)
         assert launches == ["com.apple.Safari"] and "Terminal" not in d.tts.spoken[-1]
+        await say(d, "Open Spotify.", wake=False)                # Run 10: the live finding; the code answers, not the model
+        await settle(d)
+        assert d.tts.spoken[-1] == "I can only open Safari, Notes, Calendar and Visual Studio Code."
+        assert launches == ["com.apple.Safari"]
         assert ollama.requests == [] and d.session_id is None and len(app.state.sessions) == 0
         lines = [json.loads(x) for x in Path(base, "data", "audit", "audit.jsonl").read_text().splitlines()]
         assert [(x["tool"], x["result_code"]) for x in lines] == [
-            ("open_application", "ok"), ("read_approved_document", "ok"), ("open_application", "invalid_arguments")]
+            ("open_application", "ok"), ("read_approved_document", "ok"), ("open_application", "invalid_arguments"),
+            ("open_application", "invalid_arguments")]
 
 
 async def test_ordinary_questions_still_stream_from_the_model(tmp_path):

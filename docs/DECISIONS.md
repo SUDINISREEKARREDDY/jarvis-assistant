@@ -328,3 +328,16 @@ Yes; exception E8: "Yes, approve E8 (Recommended)"; GitHub: push and open the pu
    details, settings, the API summary, backups, privacy and security controls moved to `docs/REFERENCE.md`, with outdated lines
    corrected. `docs/VOICE.md` §12 gathers the voice set-up steps for another Mac; they have not been tried there.
    `tests/test_docs_links.py` checks every relative link and heading anchor.
+
+## Run 10 (2026-12-12, branch `run10`) — Product Owner answers and how they were applied
+
+Answers (one call, 2026-12-12 about 20:08 IST): Ollama: Yes; extra apps: Spotify, Google Chrome, Claude, YouTube; public repository:
+push after the checks; private pull request: Yes. The branch starts at `run9`, whose files are identical to `main`.
+
+**The finding (OWNER-REPORTED).** "Open Safari" worked. "Open Spotify" was answered with "I can't open apps", and "you just opened
+Safari" with "I have no permission to open apps". Both sentences were written by the language model, not by the permission system.
+Reproduced offline: "open Spotify" matched no rule, and the model's prompt said nothing about tools or about what they had done.
+
+1. **An app that is not allowed is refused by the code, with the live list.** See `TOOLS.md` §6.1. In a check with computer-made
+   speech the recogniser wrote app names with a capital letter, except "terminal" and "calculator", and also "Switch to Hindi". So
+   the rule uses capitals, a list of known app words, and a list of languages, days and months that are never apps.

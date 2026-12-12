@@ -87,6 +87,13 @@ Terminal is never launchable). Launch is by bundle id with the fixed argv `["/us
 shell, minimal environment, 5 s timeout, off the event loop. The launcher is injected; **in Runs 4–5 it was never executed**
 (tests use a mock, and an autouse guard fails any real launch attempt). Spoken: "Opening Safari."
 
+**Apps that are not allowed (Run 10).** "Open Spotify" used to match no rule, so the language model answered and invented that it
+cannot open apps. Now the router sends every request to open something that *looks like an app* (a capitalised name, a known app
+word such as "terminal", or "<name> app") to this tool, whose allowlist refuses it: "I can only open Safari, Notes, Calendar and
+Visual Studio Code." The list comes from the live configuration. The audit log gets the refusal with a digest, not the name. Anything
+ambiguous ("start a timer", "open a conversation", "switch to Hindi", "open the door") is still an ordinary question for the model.
+A capitalised name that is not an app ("open Paris") is refused in the same way: a wrong refusal is better than an invented answer.
+
 ### 6.2 Approved folders (Tier 2)
 - **Approved roots are EMPTY by default**: both folder tools refuse ("No folders are approved yet") until roots are
   listed in the agent config file. Run 5 created `~/JARVIS-Files` (D10, with `hello.txt`) and approved only that folder.

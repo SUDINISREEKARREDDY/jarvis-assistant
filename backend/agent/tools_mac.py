@@ -107,6 +107,15 @@ def validate_apps(apps: Sequence[str]) -> Dict[str, str]:
     return out
 
 
+def and_list(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def only_these_apps(apps: Sequence[str]) -> str:
+    """Run 10: the answer to "open <an app that is not allowed>", always from the live allowlist."""
+    return f"I can only open {and_list(list(apps))}." if apps else "I'm not allowed to open any apps."
+
+
 # ------------------------------------------------------------------ safe file access
 def _open_root(root: Root) -> int:
     fd = os.open(root.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -279,7 +288,7 @@ def make_tools(cfg: AgentConfig, *, launcher: Optional[Launcher] = None, home: O
                              "properties": {"app": {"type": "string", "enum": sorted(apps)}}},
                  risk_tier=1, side_effects="launches or focuses an app; reversible",
                  required_permission="none (LaunchServices open; no TCC entry needed for launching)",
-                 func=open_application, timeout_s=5.0),
+                 func=open_application, timeout_s=5.0, invalid_speech=only_these_apps(list(apps))),
         ToolSpec(name="search_approved_folder",
                  description=f"Search file names in an approved folder ({root_desc}).",
                  parameters={"type": "object", "additionalProperties": False, "required": ["root", "query"],
