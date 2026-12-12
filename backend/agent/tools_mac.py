@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend.agent.config import AgentConfig, AgentConfigError
 from backend.agent.registry import Registry, ToolContext, ToolRefused, ToolResult, ToolSpec
+from backend.agent.router import APP_NAMES, app_key
 from backend.limits import MAX_SCAN_CHARS
 from backend.secret_scanner import redact
 
@@ -34,9 +35,17 @@ BUNDLES = {"Safari": "com.apple.Safari", "Notes": "com.apple.Notes", "Calendar":
            "Visual Studio Code": "com.microsoft.VSCode", "Terminal": None,      # None: never launchable
            # Run 10: known, but opened only when the owner lists them under "apps" in the agent config.
            "Spotify": "com.spotify.client", "Google Chrome": "com.google.Chrome",
-           "Claude": "com.anthropic.claudefordesktop",
-           # A web app made with Safari's "Add to Dock": macOS gives it an id that exists on that Mac only.
-           "YouTube": "com.apple.Safari.WebApp.EBEF05E8-F10A-48FC-8FB3-4ABD57A8E1C8"}
+           "Claude": "com.anthropic.claudefordesktop"}
+# Apps the owner adds under "custom_apps" (name -> bundle id). Ids are compared without case, as macOS does.
+MAX_CUSTOM_APPS = 20
+_CUSTOM_NAME = re.compile(r"(?=.{2,40}\Z)[A-Za-z0-9][A-Za-z0-9.&+'-]*(?: [A-Za-z0-9.&+'-]+){0,3}")
+_REVERSE_DNS = re.compile(r"(?=.{3,155}\Z)[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+")
+_HEX = "[0-9A-Fa-f]"
+_SAFARI_WEB_APP = re.compile(rf"com\.apple\.Safari\.WebApp\.{_HEX}{{8}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{12}}")
+# Never allowed: everything from Apple (Terminal, Finder, System Settings, Script Editor ...) except a Safari web app, and
+# the common terminal programs.
+_BLOCKED_IDS = ("com.apple", "com.googlecode.iterm2", "dev.warp", "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty",
+                "com.mitchellh.ghostty", "co.zeit.hyper", "com.github.wez.wezterm", "org.tabby")
 MAX_RESULTS = 20
 MAX_DEPTH = 6
 MAX_SCANNED = 20000
@@ -109,6 +118,28 @@ def validate_apps(apps: Sequence[str]) -> Dict[str, str]:
         if bundle is None:
             raise AgentConfigError("only known, launchable apps can be allowlisted")
         out[a] = bundle
+    return out
+
+
+def validate_custom_apps(custom: Sequence[Tuple[str, str]]) -> Dict[str, str]:
+    """The owner's own apps. A name may not be, or sound like, one the code already uses; see ``_BLOCKED_IDS`` for the ids."""
+    if len(custom) > MAX_CUSTOM_APPS:
+        raise AgentConfigError("too many custom apps")
+    taken = {app_key(n) for n in (*BUNDLES, *APP_NAMES)}
+    out: Dict[str, str] = {}
+    for name, bundle in custom:
+        if not _CUSTOM_NAME.fullmatch(name):
+            raise AgentConfigError("a custom app name must be one to four simple words, at most 40 characters")
+        if app_key(name) in taken:
+            raise AgentConfigError("a custom app name is already in use")
+        low = bundle.lower()
+        if not _SAFARI_WEB_APP.fullmatch(bundle):
+            if not _REVERSE_DNS.fullmatch(bundle):
+                raise AgentConfigError("a custom app needs a bundle id such as com.example.App")
+            if any(low == b or low.startswith((b + ".", b + "-")) for b in _BLOCKED_IDS):
+                raise AgentConfigError("system apps and terminals cannot be allowed")
+        taken.add(app_key(name))
+        out[name] = bundle
     return out
 
 
@@ -222,7 +253,7 @@ def untrusted(name: str, text: str) -> str:
 
 # ------------------------------------------------------------------ tools
 def make_tools(cfg: AgentConfig, *, launcher: Optional[Launcher] = None, home: Optional[str] = None):
-    apps = validate_apps(cfg.apps)
+    apps = {**validate_apps(cfg.apps), **validate_custom_apps(cfg.custom_apps)}
     roots = validate_roots(cfg.approved_roots, home=home)
     by_label = {r.label.lower(): r for r in roots}
     launch = launcher or launch_bundle

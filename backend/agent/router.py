@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Pattern, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Pattern, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,6 @@ APP_NAMES = {"safari": "Safari", "notes": "Notes", "the notes app": "Notes", "ca
              "my calendar": "Calendar", "visual studio code": "Visual Studio Code", "vs code": "Visual Studio Code",
              "vscode": "Visual Studio Code", "code editor": "Visual Studio Code", "terminal": "Terminal",
              "spotify": "Spotify", "google chrome": "Google Chrome", "chrome": "Google Chrome",
-             "youtube": "YouTube", "you tube": "YouTube",
              # "open Claude" was written as "cloud", "clawed" and "Clod" by the speech recogniser (Run 10 check)
              "claude": "Claude", "claud": "Claude", "clod": "Claude", "clawed": "Claude", "cloud": "Claude"}
 _APP_ALT = "|".join(sorted((re.escape(a) for a in APP_NAMES), key=len, reverse=True))
@@ -225,14 +224,14 @@ def spoken_numbers(text: str) -> str:
 # the tools and used to invent an answer. An allowed app opens; any other name reaches the tool's strict allowlist, which
 # refuses it and names the allowed apps. Anything ambiguous ("start a timer", "switch to Hindi") stays a chat turn.
 _APP_REQUEST = re.compile(r"(?:(?:and|now|then|also|just|please|i want you to|i'd like you to|try to) )*"
-                          r"(?P<verb>open(?: up)?|launch|start(?: up)?|switch to|bring up) (?P<name>[^\n]{1,60})", re.I)
+                          r"(?P<verb>open(?: up)?|launch|start(?: up)?|switch to|bring up|show me) (?P<name>[^\n]{1,60})", re.I)
 _APP_TAIL = re.compile(r"(?:[ ,]+(?:for me|right now|now|again|instead|too|as well|please))+$", re.I)
 _APP_WORD = re.compile(r"(?:the )?(?:app|application) (?P<a>.+)|(?:the |my )?(?P<b>.+) (?:app|application)", re.I)
 _APP_SHAPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.&+'-]*(?: [A-Za-z0-9.&+'-]+){0,3}")
 _CAPITAL = re.compile(r"(?:[A-Z0-9]|[ie][A-Z])[A-Za-z0-9.&+'-]*")               # Spotify, 1Password, iMovie
 _NOT_A_NAME = frozenset("a an any another some this that these those your our his her their every which what no".split())
 # Recognised without a capital letter (the speech recogniser writes "Open terminal.").
-_KNOWN_APPS = frozenset("""spotify|youtube|youtube music|chrome|google chrome|firefox|brave|microsoft edge|opera|photoshop|adobe photoshop
+_KNOWN_APPS = frozenset("""spotify|youtube|you tube|youtube music|chrome|google chrome|firefox|brave|microsoft edge|opera|photoshop|adobe photoshop
 illustrator|lightroom|premiere|figma|canva|blender|slack|discord|zoom|microsoft teams|skype|whatsapp|telegram|messenger|instagram
 facebook|tiktok|twitter|netflix|prime video|vlc|itunes|imovie|garageband|xcode|pycharm|android studio|docker|postman|notion|obsidian
 evernote|outlook|microsoft word|excel|microsoft excel|powerpoint|onenote|keynote|facetime|apple music|calculator|finder|terminal|iterm
@@ -247,8 +246,13 @@ punjabi urdu sanskrit french german spanish italian portuguese dutch russian chi
 polish swedish greek latin hebrew british american celsius fahrenheit kelvin i i'm over up here there now again""".split())
 
 
-def _app_request(t: str) -> Optional[str]:
-    """The app name if ``t`` asks to open something that looks like an app, else None."""
+def app_key(name: str) -> str:
+    """How app names are compared: without case and spaces, so "You Tube" is "YouTube"."""
+    return "".join(name.lower().split())
+
+
+def _app_request(t: str, custom: Mapping[str, str]) -> Optional[str]:
+    """The app name if ``t`` asks to open something that looks like an app, else None. ``custom``: key -> configured name."""
     m = _APP_REQUEST.fullmatch(t)
     if not m:
         return None
@@ -256,6 +260,10 @@ def _app_request(t: str) -> Optional[str]:
     said_app = _APP_WORD.fullmatch(name)
     if said_app:
         name = said_app.group("a") or said_app.group("b")
+    if app_key(name) in custom:
+        return custom[app_key(name)]
+    if m.group("verb").lower() == "show me":              # for the owner's own apps only: "show me the weather"
+        return None
     words, low = name.split(), name.lower()
     if not words or words[0].lower() in _NOT_A_NAME:
         return None
@@ -271,6 +279,9 @@ def _app_request(t: str) -> Optional[str]:
 
 
 class RuleRouter:
+    def __init__(self, custom_apps: Sequence[str] = ()) -> None:
+        self._custom = {app_key(n): n for n in custom_apps}
+
     def route(self, text: str) -> Intent:
         c = control_normalise(text)
         for cmd, phrases in CONTROL.items():
@@ -283,7 +294,7 @@ class RuleRouter:
             m = pat.fullmatch(t)
             if m:
                 return Intent("tool", tool, args(m), rule=f"rule:{tool}")
-        app = _app_request(t)
+        app = _app_request(t, self._custom)
         if app is not None:
             return Intent("tool", "open_application", {"app": app}, rule="rule:open_application")
         digits = spoken_numbers(t)

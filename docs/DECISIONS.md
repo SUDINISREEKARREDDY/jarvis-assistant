@@ -348,12 +348,17 @@ Reproduced offline: "open Spotify" matched no rule, and the model's prompt said 
    don't have the ability to open apps directly". After: "I can open Safari, Notes, Calendar, and Visual Studio Code", and "you just
    opened Safari" got "Safari is open". One run shows the direction, it is not a score: a prompt guides a model and cannot force it.
    The refusal of an app that is not allowed does not depend on the model at all.
-4. **Four apps were added to the known list, but not to the default.** Spotify, Google Chrome, Claude and YouTube are installed on the
-   owner's Mac and were added to the owner's own agent config. The default stays at four, so nobody else's setup changes. "Claude" and
+4. **Three apps were added to the known list, but not to the default** (YouTube was a fourth; see 7). Spotify, Google Chrome, Claude and
+   YouTube are installed on the owner's Mac and were added to the owner's own agent config. The default stays at four, so nobody else's setup changes. "Claude" and
    "YouTube" were typed by the owner in addition to the listed choices. Only the fixed `open -b <id>` command is used.
 5. **"Open cloud", "open clawed" and "open Clod" open Claude.** The recogniser wrote a bare "open Claude" that way for all three test
    voices, never correctly. An app opened by mistake is easy to close. "Open the cloud" is not affected.
 6. **The second live session is recorded as reported.** On the evening of 2026-12-12 the owner went through seven steps and said "all 7
    worked" (listed in `VOICE.md` §8). The documents that called these items untested were corrected. Still untested live: the wake word,
    false wakes, speakers mode, interrupting by voice, the page's Stop button and the Run 10 fix. `README.md` is not changed in this
-   run; its table still says "not yet tried live" for some of them, and the Run 10 report has the corrected lines.
+   run; its table still says "not yet tried live" for some of them, and the Run 10 report has the corrected lines. (Corrected
+   afterwards on the owner's request, exception E5.)
+7. **Apps the code does not know come from the owner's config (`custom_apps`).** The id of the owner's YouTube web app existed on one Mac
+   only, so it did not belong in the code. The config may now name any app by bundle id. The safety rule moved with it: every Apple id
+   is refused except a Safari web app's, so Terminal and the system apps stay impossible, and so are the common terminal programs. Ids
+   are compared without case, as macOS does. The command stays `open -b <id>`, without arguments. The old id remains in the Git history.

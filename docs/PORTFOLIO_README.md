@@ -15,7 +15,7 @@ JARVIS is a personal AI assistant that runs entirely on one Mac (built and teste
   replies, barge-in and Stop. Tested on audio files and fake devices, and used live by the owner in two sessions; see
   [Limitations](#honest-limitations).
 - **A small agent** with risk tiers: time, date and time zone, simple arithmetic, unit conversion, status, opening
-  allowlisted apps (four by default, four more if you list them), and searching and reading text files in one approved folder. No shell, no AppleScript, nothing
+  allowlisted apps (four by default, others if you list them), and searching and reading text files in one approved folder. No shell, no AppleScript, nothing
   above Tier 2.
 
 See it in three minutes: [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md). Diagrams: [`ARCHITECTURE.md`](ARCHITECTURE.md).
@@ -59,7 +59,7 @@ voice, Run 7 measured and recommends `qwen3:4b-instruct-2507-q4_K_M`, chosen wit
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 2155 passed, 15 deselected |
+| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 2235 passed, 15 deselected |
 | Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 538 passed |
 | Web interface | `cd frontend && npx vitest run` | 87 passed |
 

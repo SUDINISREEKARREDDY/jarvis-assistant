@@ -83,7 +83,7 @@ tested on arrays and fakes; no result with a microphone has been reported. See �
 - Approved folder: `~/JARVIS-Files` (0700, outside Desktop/Documents/Downloads, so no macOS prompt), with `hello.txt`.
 - Agent config (outside the repo): `~/Desktop/JARVIS-Development/jarvis-config/agent.json` (folder 0700, file 0600):
   `{"approved_roots": ["/Users/<you>/JARVIS-Files"], "apps": ["Safari", "Notes", "Calendar", "Visual Studio Code"]}`.
-  Spotify, Google Chrome, Claude and YouTube can be added to `apps` since Run 10 (`TOOLS.md` §6.1).
+  Since Run 10, Spotify, Google Chrome and Claude can be added to `apps`, and any other app to `custom_apps` (`TOOLS.md` §6.1).
 - Check it (read-only, prints result codes only):
   `.venv/bin/python -m backend.agent.selfcheck --config ~/Desktop/JARVIS-Development/jarvis-config/agent.json`
 - Start the backend with voice and the agent:

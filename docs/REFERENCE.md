@@ -127,7 +127,7 @@ not silently corrected. Values are taken from `backend/config.py` and `backend/l
 | `JARVIS_ENABLE_DOCS` | `false` | `true`/`false`. `/docs` loads its JavaScript from a CDN, so it is off by default. |
 | `JARVIS_STREAM_PASSTHROUGH_MODELS` | empty | Comma-separated models that never write reasoning; their replies stream sentence by sentence. Any other model is held back until its reasoning ends ([`VOICE.md`](VOICE.md) §10). |
 | `JARVIS_VOICE_ENABLED` | `false` | `true` turns on the `/voice/*` routes ([`VOICE.md`](VOICE.md)). |
-| `JARVIS_AGENT_CONFIG_FILE` | none | Absolute path to the agent's settings: enabled tools, approved folders, apps ([`TOOLS.md`](TOOLS.md) §5). |
+| `JARVIS_AGENT_CONFIG_FILE` | none | Absolute path to the agent's settings: enabled tools, approved folders, apps, custom apps ([`TOOLS.md`](TOOLS.md) §5). |
 | `JARVIS_AGENT_LLM_ROUTING` | `false` | Lets the model propose a tool when no rule matches. |
 | `JARVIS_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
 | `JARVIS_DB_PATH` | `<repo>/data/jarvis.db` | An absolute, normalised path ending in a simple `*.db` file name. |

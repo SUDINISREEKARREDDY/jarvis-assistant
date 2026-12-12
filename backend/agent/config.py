@@ -4,6 +4,9 @@ JSON, optional. It must be a regular file (no symlink), owned by the user, not w
 group/others (0600 or 0400), at most 64 KB. Unknown keys are refused. Without a file: the built-in tools of
 Tier 0–2 are enabled, the approved roots are EMPTY (folder tools refuse until roots are configured), and the
 app allowlist is the plan's default.
+
+``custom_apps`` (optional) adds apps the code does not know, as ``{"name": "bundle id"}``. The shape is checked here; which
+names and ids are allowed is checked in ``tools_mac.validate_custom_apps``.
 """
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ from typing import Optional, Tuple
 
 DEFAULT_APPS = ("Safari", "Notes", "Calendar", "Visual Studio Code")
 MAX_CONFIG_BYTES = 65536
-_KEYS = {"enabled_tools", "approved_roots", "apps"}
+_KEYS = {"enabled_tools", "approved_roots", "apps", "custom_apps"}
 
 
 class AgentConfigError(ValueError):
@@ -27,6 +30,7 @@ class AgentConfig:
     enabled_tools: Optional[Tuple[str, ...]] = None          # None = every registered tool of Tier 0-2
     approved_roots: Tuple[str, ...] = ()
     apps: Tuple[str, ...] = DEFAULT_APPS
+    custom_apps: Tuple[Tuple[str, str], ...] = ()             # (name, bundle id), allowed as soon as they are listed
 
 
 def load_agent_config(path: Optional[str]) -> AgentConfig:
@@ -60,5 +64,9 @@ def load_agent_config(path: Optional[str]) -> AgentConfig:
             raise AgentConfigError(f"{key} must be a list of strings")
         return tuple(v)
 
+    custom = data.get("custom_apps", {})
+    if not isinstance(custom, dict) or not all(isinstance(v, str) for v in custom.values()):
+        raise AgentConfigError("custom_apps must map app names to bundle ids")
+
     return AgentConfig(enabled_tools=strings("enabled_tools", None), approved_roots=strings("approved_roots", ()),
-                       apps=strings("apps", DEFAULT_APPS))
+                       apps=strings("apps", DEFAULT_APPS), custom_apps=tuple(custom.items()))

@@ -7,7 +7,7 @@ existing voice router, so `backend/main.py` is unchanged; token required; off un
 
 Run 5 setup on this Mac: approved folder `~/JARVIS-Files` (0700, with `hello.txt`) and the agent config
 `~/Desktop/JARVIS-Development/jarvis-config/agent.json` (folder 0700, file 0600, outside the repo):
-`{"approved_roots": ["/Users/<you>/JARVIS-Files"], "apps": [...the default four, plus any of the four added in Run 10 (§6.1)...]}`. Start the backend with
+`{"approved_roots": ["/Users/<you>/JARVIS-Files"], "apps": [...the default four, plus any of the three added in Run 10...]}` and, if you like, `custom_apps` (§6.1). Start the backend with
 `JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=<that path> ./run.sh`. Read-only check:
 `.venv/bin/python -m backend.agent.selfcheck --config <that path>` (search and read `hello.txt`; `..`, absolute,
 hidden, missing and unapproved paths refused; prints result codes only, writes nothing, launches nothing).
@@ -62,7 +62,7 @@ canonical JSON arguments — never the arguments), `result_code`, `duration_ms`,
 ## 5. Configuration
 - `JARVIS_AGENT_LLM_ROUTING` (default `false`).
 - `JARVIS_AGENT_CONFIG_FILE` (optional, absolute path to a `.json` file; regular, owner-only 0600/0400, ≤ 64 KB, no
-  symlink, unknown keys refused): `{"enabled_tools": [...], "approved_roots": [...], "apps": [...]}`.
+  symlink, unknown keys refused): `{"enabled_tools": [...], "approved_roots": [...], "apps": [...], "custom_apps": {...}}`.
   Without a file: all built-in Tier 0–2 tools, **no approved roots** (folder tools refuse until configured), the
   default app allowlist.
 
@@ -82,17 +82,32 @@ canonical JSON arguments — never the arguments), `result_code`, `duration_ms`,
 | `read_approved_document` | 2 | `root`, `path` (relative, 1–300 chars) | none; announced; taints the plan | none (protected folders refused) |
 
 ### 6.1 `open_application` (Tier 1)
-Allowed by default: Safari, Notes, Calendar, Visual Studio Code. Run 10 added four apps that work only when they are listed under
-`apps` in the agent config: Spotify (`com.spotify.client`), Google Chrome (`com.google.Chrome`), Claude
-(`com.anthropic.claudefordesktop`) and YouTube. The config may narrow or extend the list, but only with known apps; Terminal is never
-launchable. The full sample is `"apps": ["Safari", "Notes", "Calendar", "Visual Studio Code", "Spotify", "Google Chrome", "Claude",
-"YouTube"]`. Two limits:
-- **YouTube is a web app made with Safari's "Add to Dock".** macOS gives each one a random id, so the id in `BUNDLES` works only on
-  the Mac it was made on. Elsewhere the answer is "I couldn't open YouTube." Use your own app's id (`mdls -name
-  kMDItemCFBundleIdentifier <path to the app>`) or leave it out.
-- **A config that lists the new apps needs this version.** An older copy refuses the whole file, and then has no voice tools at all.
+Allowed by default: Safari, Notes, Calendar, Visual Studio Code. Run 10 added three known apps that work only when they are listed
+under `apps` in the agent config: Spotify (`com.spotify.client`), Google Chrome (`com.google.Chrome`) and Claude
+(`com.anthropic.claudefordesktop`).
 
- Launch is by bundle id with the fixed argv `["/usr/bin/open", "-b", <bundle id>]`, no
+**Your own apps: `custom_apps` (optional).** Any other app can be added by name and bundle id, without changing the code:
+
+```json
+{
+  "approved_roots": ["/Users/<you>/JARVIS-Files"],
+  "apps": ["Safari", "Notes", "Calendar", "Visual Studio Code", "Spotify", "Google Chrome", "Claude"],
+  "custom_apps": {"YouTube": "com.apple.Safari.WebApp.<UUID of your own web app>", "Photoshop": "com.adobe.Photoshop"}
+}
+```
+
+- Find the id with `mdls -name kMDItemCFBundleIdentifier <path to the app>`. A web app made with Safari's "Add to Dock" gets a random
+  id that exists only on your Mac, which is why it belongs in your config and not in the code.
+- **Name:** one to four simple words, at most 40 characters, not a name the code already uses ("Terminal", "Chrome"). Say it as you
+  wrote it; capitals and spaces do not matter.
+- **Id:** reverse-DNS (`com.example.App`) or `com.apple.Safari.WebApp.<UUID>`. Every other `com.apple.` id is refused, so Terminal,
+  Finder, System Settings and Script Editor cannot be added. So are iTerm2, Warp, kitty, Alacritty, Ghostty, Hyper, WezTerm and
+  Tabby. This list of terminals is a safety net, not a guarantee for every program.
+- At most 20. One bad entry makes the whole file invalid, and the voice tools stay off until it is fixed (`backend.agent.selfcheck`
+  shows it). An id that is not installed is accepted; the answer is then "I couldn't open YouTube."
+- A config with `custom_apps` needs this version; older copies refuse the file.
+
+Launch is by bundle id with the fixed argv `["/usr/bin/open", "-b", <bundle id>]`, no
 shell, minimal environment, 5 s timeout, off the event loop. The launcher is injected; **in Runs 4–5 it was never executed**
 (tests use a mock, and an autouse guard fails any real launch attempt). Spoken: "Opening Safari."
 
