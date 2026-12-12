@@ -27,7 +27,7 @@ Test counts, measured 2026-12-12:
 | Suite | Passed |
 |---|---|
 | Backend (no network, no model) | 2027 |
-| Voice (includes the real speech models on audio files) | 537 |
+| Voice (includes the real speech models on audio files, which are not in the repository) | 537 |
 | Web interface | 87 |
 
 Speech accuracy was measured on **synthetic** voices only: 0.8% of words wrong in quiet and 3–6% with steady noise (10 dB). The wake
@@ -75,7 +75,7 @@ flowchart LR
         CHAT["chat_service<br/>/chat, /chat/stream, /sessions"]
         SESS["sessions<br/>in-memory, idle expiry"]
         SCAN["secret_scanner<br/>redaction"]
-        OLL["ollama_service<br/>streaming, fallback,<br/>reasoning hold-back (E6),<br/>pass-through list (E7)"]
+        OLL["ollama_service<br/>streaming, fallback,<br/>reasoning hold-back,<br/>pass-through list"]
         API["api/<br/>/conversations, /memories"]
         VAPI["api/voice<br/>/voice/* (off by default)"]
         AGENT["agent/<br/>router, registry, tiers,<br/>audit log"]
