@@ -29,8 +29,8 @@ Test counts, measured 2026-12-12:
 
 | Suite | Passed |
 |---|---|
-| Backend (no network, no model) | 2027 |
-| Voice (includes the real speech models on audio files, which are not in the repository) | 537 |
+| Backend (no network, no model) | 2235 |
+| Voice (includes the real speech models on audio files, which are not in the repository) | 538 |
 | Web interface | 87 |
 
 Speech accuracy was measured on **synthetic** voices only: 0.8% of words wrong in quiet and 3–6% with steady noise (10 dB). The wake
