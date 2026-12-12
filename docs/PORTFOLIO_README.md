@@ -133,9 +133,18 @@ The live voice stack starts with one command, `voice/run_stack.sh` (`--dry-run` 
 | Whisper small.en (OpenAI; ggml by ggerganov) | MIT | fallback STT |
 | qwen3:4b, llama3.2:3b | their own model licences | downloaded by you through Ollama, not distributed here |
 
-Models are never committed; hashes and sources are in [`../voice/models.md`](../voice/models.md). The repository
-itself has **no licence file yet**: choosing one is the owner's decision
-([`PUBLIC_RELEASE_CHECKLIST.md`](PUBLIC_RELEASE_CHECKLIST.md)).
+Models are never committed; hashes and sources are in [`../voice/models.md`](../voice/models.md).
+
+## Licence and non-commercial components
+
+JARVIS's own code is under the [MIT licence](../LICENSE). The licence does not cover the models and packages it uses; they are
+listed in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) and are not in this repository. Three things to know:
+
+- **The "Hey JARVIS" wake-word model is non-commercial** (openWakeWord `hey_jarvis_v0.1`, CC BY-NC-SA 4.0). You download it
+  yourself. Push-to-talk does not load it. Commercial use needs another model.
+- **The Kokoro voice uses GPL-3.0 software** (`phonemizer`, eSpeak NG) that you install yourself. An app that bundles it would
+  fall under the GPL.
+- Parakeet needs attribution (CC BY 4.0), and Llama 3.2 has its own community licence.
 
 ## What I learned and the decisions behind it
 
