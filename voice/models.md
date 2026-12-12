@@ -33,7 +33,8 @@ their git-blob ids were verified at copy time).
 - **Silero VAD** by Silero Team (MIT). **Whisper** by OpenAI (MIT), ggml conversion by ggerganov.
 
 ## Licence consequences (decisions D2, D3, D4)
-- The wake-word model is **non-commercial**. The repo stays private (D4); any public or commercial release must
-  revisit D2 (alternatives: sherpa-onnx KWS, Apache-2.0, lower detection; or a custom-trained model).
+- The wake-word model is **non-commercial**. It is never part of this repository, public or private; everyone downloads it
+  themselves. Commercial use needs another model (alternatives: sherpa-onnx KWS, Apache-2.0, lower detection; or a
+  custom-trained model), which means revisiting decision D2.
 - Piper (GPL-3.0) is not used (D3).
 - Python packages and their versions: `voice/requirements-voice.txt`.

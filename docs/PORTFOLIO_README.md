@@ -54,12 +54,12 @@ voice, Run 7 measured and recommends `qwen3:4b-instruct-2507-q4_K_M`, chosen wit
 | Security rules mapped to the tests that check them; static checks (Run 8) | [`SECURITY_EVIDENCE.md`](SECURITY_EVIDENCE.md), `tests/test_security_static.py` |
 | Fuzzing and simulated long runs; failures of the speech engines (Run 8) | `soak/`, `tests/test_fuzz_backend.py`, `voice/tests/test_soak.py`, `test_fuzz.py`, `test_daemon_failures.py` |
 
-### Test counts (2026-12-12, Run 8, MEASURED)
+### Test counts (2026-12-12, Run 9, MEASURED)
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 1954 passed, 15 deselected |
-| Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 447 passed |
+| Backend, offline | `.venv/bin/python -m pytest -m "not integration"` | 2027 passed, 15 deselected |
+| Voice (incl. real-model tests on files) | `voice-env/bin/python -m pytest -p no:cacheprovider voice/tests` | 537 passed |
 | Web interface | `cd frontend && npx vitest run` | 87 passed |
 
 The 15 deselected backend tests are live integration tests that need Ollama. Their result is in the run

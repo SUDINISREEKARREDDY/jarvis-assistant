@@ -167,8 +167,8 @@ flowchart TD
 - Default is **No**. Voice: silence or anything outside the "yes" allowlist is a No. Shutting the live daemon down
   ends the session and decides No (Run 6).
 - Memories are separate: only through `/memories` (and the web interface's Memories screen, Run 7), never inferred.
-- After a deletion, copies remain in JARVIS backups and in older Time Machine snapshots (§6); see `PUBLIC_RELEASE_CHECKLIST.md` and the README's
-  Privacy section.
+- After a deletion, copies remain in JARVIS backups and in older Time Machine snapshots (§6); see `PUBLIC_RELEASE_CHECKLIST.md` and the Privacy
+  section of [`REFERENCE.md`](REFERENCE.md#privacy).
 
 ## 4. Security boundaries
 

@@ -106,7 +106,7 @@ tmutil isexcluded   "$HOME/Desktop/JARVIS-Development/jarvis-mvp/data"     # exp
 tmutil removeexclusion "$HOME/Desktop/JARVIS-Development/jarvis-mvp/data"  # undo
 ```
 Or **System Settings → General → Time Machine → Options… → "+"**. Consider also `~/JARVIS-Files` and the
-`jarvis-config` folder (not excluded: the owner did not ask for it). The README's Privacy section still says
+`jarvis-config` folder (not excluded: the owner did not ask for it). The Privacy section (now in `REFERENCE.md`) still says
 "JARVIS never runs them": that stays true for the app itself; the one exclusion above was a run step approved by
 the owner (README.md is not edited in Run 8).
 

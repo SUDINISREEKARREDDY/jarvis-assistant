@@ -324,3 +324,7 @@ Yes; exception E8: "Yes, approve E8 (Recommended)"; GitHub: push and open the pu
    the answer is said. Brackets are spoken ("open bracket 2 plus 3 close bracket times 4"), because "2 plus 3 times 4 is
    20" would sound wrong. `convert_units` already repeated the question; tests now pin that for every unit.
 6. **Order.** The two fixes (V5) were done before the README (V4), so that its test counts are final.
+7. **README rewritten as a front page (exception E5).** It is now written for someone who has never seen the project. Set-up
+   details, settings, the API summary, backups, privacy and security controls moved to `docs/REFERENCE.md`, with outdated lines
+   corrected. `docs/VOICE.md` §12 gathers the voice set-up steps for another Mac; they have not been tried there.
+   `tests/test_docs_links.py` checks every relative link and heading anchor.

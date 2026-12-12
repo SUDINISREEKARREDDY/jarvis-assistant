@@ -321,3 +321,40 @@ first sentence). Not a real-room figure.
 The demo's daemon reaches the in-process backend through a streaming transport (Run 8); httpx's `ASGITransport`
 delivers a response only at its end, which hid any streaming in the Run 6/7 demos. `voice/run_stack.sh` uses a
 real socket, which streams.
+
+## 12. Set-up from nothing
+
+These steps are put together from the pinned files in this repository. They have been used piece by piece on the one Mac
+JARVIS was built on, **not yet from start to end on another Mac**. Nothing here runs by itself.
+
+1. **The backend first:** follow the quick start in the [README](../README.md).
+2. **Choose two folders** outside the repository, and set these in every terminal you use for voice. (Without them JARVIS
+   looks in `~/Desktop/JARVIS-Development/`.)
+   ```bash
+   export JARVIS_VOICE_ENV="$HOME/jarvis-voice/env"
+   export JARVIS_VOICE_MODELS_DIR="$HOME/jarvis-voice/models"
+   export JARVIS_AGENT_CONFIG_FILE="$HOME/jarvis-voice/config/agent.json"
+   ```
+3. **The voice environment** (hash-checked packages, no microphone library yet):
+   ```bash
+   python3.11 -m venv "$JARVIS_VOICE_ENV"
+   "$JARVIS_VOICE_ENV/bin/python" -m pip install --only-binary=:all: --require-hashes -r voice/requirements-voice.txt
+   "$JARVIS_VOICE_ENV/bin/python" -m pip install --only-binary=:all: --require-hashes -r voice/requirements-voice-test.txt
+   ```
+4. **The speech models** (about 3.1 GB): download the files listed in [`../voice/models.md`](../voice/models.md) from the
+   sources named there into `$JARVIS_VOICE_MODELS_DIR`, keeping the sub-folders (`oww/`, `vad/`, `kokoro/`, `whispercpp/`,
+   `parakeet-tdt-0.6b-v2/`). Read the licences there: the wake-word model is non-commercial. Then check size and SHA-256:
+   `voice/run_voice.sh --check`.
+5. **One approved folder and the agent settings:**
+   ```bash
+   mkdir -m 700 -p "$HOME/JARVIS-Files" && echo "hello from JARVIS" > "$HOME/JARVIS-Files/hello.txt"
+   mkdir -m 700 -p "$(dirname "$JARVIS_AGENT_CONFIG_FILE")"
+   printf '{"approved_roots": ["%s/JARVIS-Files"]}\n' "$HOME" > "$JARVIS_AGENT_CONFIG_FILE"
+   chmod 600 "$JARVIS_AGENT_CONFIG_FILE"
+   .venv/bin/python -m backend.agent.selfcheck --config "$JARVIS_AGENT_CONFIG_FILE"
+   ```
+6. **Run the voice tests** (no microphone, no models):
+   `"$JARVIS_VOICE_ENV/bin/python" -m pytest -p no:cacheprovider -m "not models" voice/tests`. The real-model tests and the file
+   demo (`voice/run_voice.sh --demo`) also need the project's synthetic audio clips, which are not in the repository.
+7. **The microphone library**, then the live session: `JARVIS_VOICE_ALLOW_MICROPHONE=1 voice/live_setup.sh` (asks for `YES`),
+   then `voice/run_stack.sh --dry-run`, and follow [`../voice/LIVE_EVAL.md`](../voice/LIVE_EVAL.md).

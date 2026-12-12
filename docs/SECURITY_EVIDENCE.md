@@ -34,7 +34,7 @@ Tables 1 and 2 cover every rule whose text this repository or the Product Owner'
 
 ## 2. Controls documented in this repository
 
-Sources: README "Security controls" and "Privacy", `docs/VOICE.md`, `docs/TOOLS.md`, `docs/DECISIONS.md`.
+Sources: `docs/REFERENCE.md` "Security controls" and "Privacy" (in the README until Run 9), `docs/VOICE.md`, `docs/TOOLS.md`, `docs/DECISIONS.md`.
 
 | Id | Rule | Enforced by | Tests | Note |
 |---|---|---|---|---|
