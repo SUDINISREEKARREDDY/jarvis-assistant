@@ -20,9 +20,9 @@ approved the design and safety decisions, and tested it on my Mac.
 | Web chat with streamed replies and Stop | works | automated tests; live tests with the real models |
 | Saving only after a "yes"; secrets removed before saving; backups and restore | works | automated tests |
 | Memories you write yourself (add, edit, delete) | works | automated tests |
-| Spoken conversation by push-to-talk with headphones | works | **owner-run live session** (2026-12-12): spoken replies worked, owner judged it good; no per-item results or timing recorded |
+| Spoken conversation by push-to-talk with headphones | works | **two owner-run live sessions** (2026-12-12): spoken replies, the Stop keys, interrupting with a key, opening Safari and saving after "yes, save it" worked; no timing recorded |
 | Voice pipeline: wake word, speech to text, reply, speech | works on audio files | real models on **synthetic** speech; the live loop with simulated devices |
-| "Hey JARVIS" wake word, loudspeaker mode, interrupting by voice, the Stop controls, spoken save question, opening apps by voice | built, **not yet tried live** | automated tests only |
+| "Hey JARVIS" wake word, loudspeaker mode, interrupting by voice | built, **not yet tried live** | automated tests only |
 | Tools: time, sums, units, status, four allowed apps, one approved folder | works | automated tests, including refusals |
 
 Test counts, measured 2026-12-12:
@@ -132,7 +132,7 @@ audit.
 
 ## Limits and known issues
 
-- One live voice session so far, without measurements (see the table above).
+- Two live voice sessions so far, without measurements (see the table above).
 - The default model in `./run.sh`, `qwen3:4b`, thinks before it answers: the first word took 11 seconds (median). The model in the
   quick start does not; its first full sentence took 0.8 seconds (median, measured in the backend, without speech).
 - A small local model makes mistakes. Don't rely on its facts.
