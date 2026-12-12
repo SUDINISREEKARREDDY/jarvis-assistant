@@ -10,6 +10,9 @@ approve. It forgets every conversation unless you say "yes" to saving it.
 
 Built as a personal project with FastAPI, React and Python audio models, for one person on one Mac (MacBook Air M5, 16 GB).
 
+I built this with the help of an AI coding assistant (Claude Code), which wrote much of the code and tests. I set the goals,
+approved the design and safety decisions, and tested it on my Mac.
+
 ## What works, and how it was tested
 
 | Feature | State | Evidence |
