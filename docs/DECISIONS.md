@@ -348,3 +348,8 @@ Reproduced offline: "open Spotify" matched no rule, and the model's prompt said 
    don't have the ability to open apps directly". After: "I can open Safari, Notes, Calendar, and Visual Studio Code", and "you just
    opened Safari" got "Safari is open". One run shows the direction, it is not a score: a prompt guides a model and cannot force it.
    The refusal of an app that is not allowed does not depend on the model at all.
+4. **Four apps were added to the known list, but not to the default.** Spotify, Google Chrome, Claude and YouTube are installed on the
+   owner's Mac and were added to the owner's own agent config. The default stays at four, so nobody else's setup changes. "Claude" and
+   "YouTube" were typed by the owner in addition to the listed choices. Only the fixed `open -b <id>` command is used.
+5. **"Open cloud", "open clawed" and "open Clod" open Claude.** The recogniser wrote a bare "open Claude" that way for all three test
+   voices, never correctly. An app opened by mistake is easy to close. "Open the cloud" is not affected.

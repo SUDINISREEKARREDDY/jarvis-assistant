@@ -66,7 +66,11 @@ def rule(pattern: str, tool: str, args: Callable[[re.Match], Dict[str, Any]] = l
 # instead of being handed to the chat model.
 APP_NAMES = {"safari": "Safari", "notes": "Notes", "the notes app": "Notes", "calendar": "Calendar",
              "my calendar": "Calendar", "visual studio code": "Visual Studio Code", "vs code": "Visual Studio Code",
-             "vscode": "Visual Studio Code", "code editor": "Visual Studio Code", "terminal": "Terminal"}
+             "vscode": "Visual Studio Code", "code editor": "Visual Studio Code", "terminal": "Terminal",
+             "spotify": "Spotify", "google chrome": "Google Chrome", "chrome": "Google Chrome",
+             "youtube": "YouTube", "you tube": "YouTube",
+             # "open Claude" was written as "cloud", "clawed" and "Clod" by the speech recogniser (Run 10 check)
+             "claude": "Claude", "claud": "Claude", "clod": "Claude", "clawed": "Claude", "cloud": "Claude"}
 _APP_ALT = "|".join(sorted((re.escape(a) for a in APP_NAMES), key=len, reverse=True))
 _ROOT = r"(?:the |my )?(?P<root>[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}?) folder"
 _KIND = {"documents": "doc", "docs": "doc", "files": "any", "pdfs": "pdf", "images": "image", "pictures": "image",

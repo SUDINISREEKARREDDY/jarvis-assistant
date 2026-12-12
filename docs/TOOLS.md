@@ -7,7 +7,7 @@ existing voice router, so `backend/main.py` is unchanged; token required; off un
 
 Run 5 setup on this Mac: approved folder `~/JARVIS-Files` (0700, with `hello.txt`) and the agent config
 `~/Desktop/JARVIS-Development/jarvis-config/agent.json` (folder 0700, file 0600, outside the repo):
-`{"approved_roots": ["/Users/<you>/JARVIS-Files"], "apps": [...the default four...]}`. Start the backend with
+`{"approved_roots": ["/Users/<you>/JARVIS-Files"], "apps": [...the default four, plus any of the four added in Run 10 (§6.1)...]}`. Start the backend with
 `JARVIS_VOICE_ENABLED=true JARVIS_AGENT_CONFIG_FILE=<that path> ./run.sh`. Read-only check:
 `.venv/bin/python -m backend.agent.selfcheck --config <that path>` (search and read `hello.txt`; `..`, absolute,
 hidden, missing and unapproved paths refused; prints result codes only, writes nothing, launches nothing).
@@ -82,8 +82,17 @@ canonical JSON arguments — never the arguments), `result_code`, `duration_ms`,
 | `read_approved_document` | 2 | `root`, `path` (relative, 1–300 chars) | none; announced; taints the plan | none (protected folders refused) |
 
 ### 6.1 `open_application` (Tier 1)
-Allowlist: Safari, Notes, Calendar, Visual Studio Code (the agent config may narrow it; only known apps can be listed;
-Terminal is never launchable). Launch is by bundle id with the fixed argv `["/usr/bin/open", "-b", <bundle id>]`, no
+Allowed by default: Safari, Notes, Calendar, Visual Studio Code. Run 10 added four apps that work only when they are listed under
+`apps` in the agent config: Spotify (`com.spotify.client`), Google Chrome (`com.google.Chrome`), Claude
+(`com.anthropic.claudefordesktop`) and YouTube. The config may narrow or extend the list, but only with known apps; Terminal is never
+launchable. The full sample is `"apps": ["Safari", "Notes", "Calendar", "Visual Studio Code", "Spotify", "Google Chrome", "Claude",
+"YouTube"]`. Two limits:
+- **YouTube is a web app made with Safari's "Add to Dock".** macOS gives each one a random id, so the id in `BUNDLES` works only on
+  the Mac it was made on. Elsewhere the answer is "I couldn't open YouTube." Use your own app's id (`mdls -name
+  kMDItemCFBundleIdentifier <path to the app>`) or leave it out.
+- **A config that lists the new apps needs this version.** An older copy refuses the whole file, and then has no voice tools at all.
+
+ Launch is by bundle id with the fixed argv `["/usr/bin/open", "-b", <bundle id>]`, no
 shell, minimal environment, 5 s timeout, off the event loop. The launcher is injected; **in Runs 4–5 it was never executed**
 (tests use a mock, and an autouse guard fails any real launch attempt). Spoken: "Opening Safari."
 

@@ -7,11 +7,13 @@ import random
 
 import pytest
 
+from backend.agent import tools_mac
 from backend.agent.audit import AuditLog
-from backend.agent.config import AgentConfig
+from backend.agent.config import DEFAULT_APPS, AgentConfig, AgentConfigError
 from backend.agent.factory import build_agent
 from backend.agent.registry import ToolContext
 from backend.agent.router import APP_NAMES, RuleRouter
+from backend.agent.tools_mac import BUNDLES, validate_apps
 from backend.config import Settings
 
 pytestmark = pytest.mark.anyio
@@ -62,7 +64,7 @@ async def test_an_app_that_is_not_allowed_is_refused_with_the_list(tmp_path, tex
     "switch to French please", "start Monday", "start in January", "switch to Celsius", "open a bank account", "launch a rocket",
     "start over", "start again", "open your mind", "open an app", "open another app", "start this app", "open up", "open", "start",
     "open the pod bay doors", "bring up the topic of Spotify", "open Spotify and play some jazz", "how do I open Spotify",
-    "you just opened Safari", "you opened Spotify", "open the document", "show me Spotify", "start counting to ten",
+    "you just opened Safari", "you opened Spotify", "open the document", "show me Figma", "start counting to ten",
     "open questions in physics", "open the Bible", "launch party ideas", "open " + "Very " * 30 + "Long", "switch to the metric system", "open /bin/sh app",
     "open ../../Terminal app", "open one two three four five app",
 ])
@@ -123,3 +125,67 @@ def test_the_router_passes_a_short_cleaned_name():
     i = R.route("open the Spotify app for me")
     assert (i.name, i.args, i.rule) == ("open_application", {"app": "Spotify"}, "rule:open_application")
     assert R.route("open the Safari app").args == {"app": APP_NAMES["safari"]}
+
+
+# ------------------------------------------------------------------ X3: the apps the owner added
+EXTRA = {"Spotify": "com.spotify.client", "Google Chrome": "com.google.Chrome", "Claude": "com.anthropic.claudefordesktop",
+         "YouTube": "com.apple.Safari.WebApp.EBEF05E8-F10A-48FC-8FB3-4ABD57A8E1C8"}
+EIGHT = DEFAULT_APPS + tuple(EXTRA)
+
+
+def test_the_known_apps_are_exactly_these():
+    assert BUNDLES == {"Safari": "com.apple.Safari", "Notes": "com.apple.Notes", "Calendar": "com.apple.iCal",
+                       "Visual Studio Code": "com.microsoft.VSCode", "Terminal": None, **EXTRA}
+    assert DEFAULT_APPS == ("Safari", "Notes", "Calendar", "Visual Studio Code")       # new apps are opt-in
+    assert set(APP_NAMES.values()) == set(BUNDLES)
+    assert validate_apps(EIGHT) == {a: BUNDLES[a] for a in EIGHT}
+    for bad in ("Terminal", "spotify", "com.spotify.client", "Photoshop", "System Settings"):
+        with pytest.raises(AgentConfigError):
+            validate_apps(EIGHT + (bad,))
+
+
+@pytest.mark.parametrize("text,app", [
+    ("Open Spotify.", "Spotify"), ("launch Spotify for me", "Spotify"), ("Open Google Chrome.", "Google Chrome"),
+    ("open Chrome", "Google Chrome"), ("Open YouTube.", "YouTube"), ("open you tube", "YouTube"), ("Open the Claude app.", "Claude"),
+    ("Open cloud.", "Claude"), ("Open clawed.", "Claude"), ("Open Clod.", "Claude"), ("Open the Claud app.", "Claude"),
+])
+async def test_added_apps_open_only_when_the_owner_lists_them(text, app):
+    orch, launched = agent(apps=EIGHT)
+    r = await orch.handle(text, CTX)
+    assert (r.kind, r.speech, launched) == ("tool", f"Opening {app}.", [EXTRA[app]])
+    orch, launched = agent()
+    assert (await orch.handle(text, CTX)).speech == ONLY and launched == []
+
+
+async def test_the_refusal_names_the_added_apps():
+    orch, launched = agent(apps=EIGHT)
+    for text in ("open Photoshop", "open Terminal", "open System Settings"):
+        assert (await orch.handle(text, CTX)).speech == (
+            "I can only open Safari, Notes, Calendar, Visual Studio Code, Spotify, Google Chrome, Claude and YouTube.")
+    assert launched == []
+
+
+@pytest.mark.parametrize("text", ["open the cloud", "open the cloud settings", "open YouTube and search for cats",
+                                  "what is Claude", "how do clouds form", "show me the clouds"])
+async def test_phrases_around_the_new_names_stay_with_the_model(text):
+    orch, launched = agent(apps=EIGHT)
+    assert (await orch.handle(text, CTX)).kind == "chat" and launched == []
+
+
+def test_every_known_app_is_started_with_the_same_fixed_command(monkeypatch):
+    seen = []
+
+    class Done:
+        returncode = 0
+
+    class Fake:
+        DEVNULL = None
+
+        @staticmethod
+        def run(argv, **kw):
+            seen.append((argv, kw.get("shell", False)))
+            return Done()
+    monkeypatch.setattr(tools_mac, "subprocess", Fake)
+    for bundle in filter(None, BUNDLES.values()):
+        assert tools_mac.launch_bundle(bundle) == 0
+        assert seen[-1] == (["/usr/bin/open", "-b", bundle], False)

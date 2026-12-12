@@ -31,7 +31,12 @@ from backend.limits import MAX_SCAN_CHARS
 from backend.secret_scanner import redact
 
 BUNDLES = {"Safari": "com.apple.Safari", "Notes": "com.apple.Notes", "Calendar": "com.apple.iCal",
-           "Visual Studio Code": "com.microsoft.VSCode", "Terminal": None}      # None: never launchable
+           "Visual Studio Code": "com.microsoft.VSCode", "Terminal": None,      # None: never launchable
+           # Run 10: known, but opened only when the owner lists them under "apps" in the agent config.
+           "Spotify": "com.spotify.client", "Google Chrome": "com.google.Chrome",
+           "Claude": "com.anthropic.claudefordesktop",
+           # A web app made with Safari's "Add to Dock": macOS gives it an id that exists on that Mac only.
+           "YouTube": "com.apple.Safari.WebApp.EBEF05E8-F10A-48FC-8FB3-4ABD57A8E1C8"}
 MAX_RESULTS = 20
 MAX_DEPTH = 6
 MAX_SCANNED = 20000
