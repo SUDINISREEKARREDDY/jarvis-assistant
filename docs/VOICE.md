@@ -60,7 +60,10 @@ kept; "goodbye JARVIS"/"end conversation"/"save this conversation" ends the sess
 question; only "yes", "yes, save it", "save it" or "save the conversation", as the whole answer, within 10 s, with
 STT confidence ≥ 0.5, saves; silence, timeout, "no", anything else, a barge-in or Stop is No. "Remember …" is
 refused without the LLM. Errors are spoken generically ("I'm busy…", "I can't get an answer from the language
-model…") and never read raw error text.
+model…") and never read raw error text. For the 3 s after an error the three control commands are still heard
+(Run 9): "stop listening", "stop" and "goodbye"; anything else said then is ignored. A command begun inside the 3 s may be
+finished (at most 3 s more). In speakers mode the spoken notice itself can mix with the command; the key and the web page
+always work.
 
 Threads: Parakeet (MLX) runs on its own worker thread, because MLX streams are per thread (found in M3 when the
 daemon moved STT off the event loop).

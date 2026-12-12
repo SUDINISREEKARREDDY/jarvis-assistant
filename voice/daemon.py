@@ -178,7 +178,7 @@ class VoiceDaemon:
                     self.counters["barge_ins"] += 1
                 await self.apply(self.sm.barge_in(source))
             elif action == "end_conversation":
-                if self.sm.state in (State.SPEAKING, State.THINKING):
+                if self.sm.state in (State.SPEAKING, State.THINKING, State.ERROR):
                     await self.apply(self.sm.barge_in(source))
                 if self.sm.state not in (State.MUTED, State.AWAITING_CONFIRMATION):
                     self._start_turn(self._end_flow())
@@ -219,7 +219,8 @@ class VoiceDaemon:
             if acts:
                 await self.apply(acts)
                 return
-        if self.sm.state in (State.LISTENING, State.ENDPOINTING, State.FOLLOW_UP, State.AWAITING_CONFIRMATION):
+        if self.sm.state in (State.LISTENING, State.ENDPOINTING, State.FOLLOW_UP, State.AWAITING_CONFIRMATION,
+                             State.ERROR):
             await self._vad_frame(frame)
         elif self._pending.size:
             self._pending = np.zeros(0, dtype=np.int16)
@@ -245,7 +246,7 @@ class VoiceDaemon:
                     self.utt.append(r)
                     r.fill(0)
                 self._recent.clear()
-                if self.sm.state in (State.LISTENING, State.FOLLOW_UP):
+                if self.sm.state in (State.LISTENING, State.FOLLOW_UP, State.ERROR):
                     await self.apply(self.sm.speech_start())
             if self._capturing and (ev == "speech_end" or self.utt.full):
                 buf.fill(0)
@@ -281,6 +282,11 @@ class VoiceDaemon:
                 yes, acts = self.sm.confirmation_answer(words, conf)
                 await self.apply(acts)
                 return
+            if self.sm.state == State.ERROR:
+                words, conf = await self._transcribe(pcm)
+                unsure = conf is not None and conf < self.cfg.stt_min_confidence      # as in sm.transcript
+                await self._error_command("" if unsure else words)
+                return
             if self.sm.state != State.ENDPOINTING:
                 return
             self._speech_end_at = self.perf()
@@ -307,6 +313,21 @@ class VoiceDaemon:
             self._start_turn(self._fixed_reply(REMEMBER_REPLY))
         else:
             self._start_turn(self._agent_or_chat(words))
+
+    async def _error_command(self, words: str) -> None:
+        """Run 9: speech during the error hold. Only the three control commands count; anything else is ignored (no
+        reply, no agent, no "I didn't catch that"). Stop listening counts even if the hold has just ended."""
+        self.sm.error_speech_done()
+        cmd = classify(words)
+        if cmd == Command.STOP_LISTENING:
+            await self.apply(self.sm.stop("voice"))
+        elif self.sm.state != State.ERROR:
+            return
+        elif cmd == Command.STOP_SPEAKING:
+            await self.apply(self.sm.barge_in("voice"))
+        elif cmd == Command.END_CONVERSATION:
+            await self.apply(self.sm.barge_in("voice"))      # silences the error notice first
+            self._start_turn(self._end_flow())
 
     async def _agent_or_chat(self, words: str) -> None:
         """Run 5: ask the backend agent first. A tool result is spoken (its speech is generic on failure, never

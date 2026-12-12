@@ -15,7 +15,8 @@ States and timeouts (plan §4.3):
   speaking              — reply audio; done → follow_up; barge-in → listening / standby.
   follow_up      8 s    — speech continues the conversation without a wake word; else standby.
   awaiting_confirmation 10 s → No — only the exact allowlisted phrases count as Yes (decision D12).
-  error          3 s    — then standby.
+  error          3 s    — then standby. "Stop listening", "stop" and "goodbye" are heard here too (Run 9); anything
+                          else that is said is ignored. Speech that has begun may finish (at most 3 s more).
 
 Stop (UI, hotkey, voice command, API) always goes to ``muted`` and returns the
 actions CLOSE_INPUT (the input stream is really closed), FLUSH_OUTPUT and
@@ -57,6 +58,7 @@ class Action(str, Enum):
 
 
 STOP_SOURCES = ("ui", "hotkey", "voice", "api")
+ERROR_SPEECH_GRACE_S = 3.0                        # the error hold waits this long for speech that has begun
 HISTORY_MAX = 200                                  # transitions kept for diagnosis
 RESUME_SOURCES = ("ui", "hotkey")                 # never "voice" (plan §4.1)
 BARGE_SOURCES = ("wake", "ui", "hotkey", "voice")
@@ -106,6 +108,7 @@ class VoiceStateMachine:
     history: List[Transition] = field(default_factory=list)
     confirmation_kind: Optional[str] = None
     last_error: Optional[str] = None
+    error_speech: bool = False                     # someone is speaking during the error hold
     on_change: Optional[Callable[[State, State, str], None]] = None
 
     @classmethod
@@ -124,6 +127,7 @@ class VoiceStateMachine:
     def _go(self, target: State, reason: str) -> None:
         src = self.state
         self.state = target
+        self.error_speech = False
         self.entered_at = self.clock()
         self.history.append(Transition(self.entered_at, src, target, reason))
         if len(self.history) > HISTORY_MAX:                # bounded: the daemon may run for days (Run 8, W3)
@@ -146,7 +150,7 @@ class VoiceStateMachine:
         t = {State.WAKE_DETECTED: self.chime_s, State.LISTENING: self.listen_timeout_s,
              State.ENDPOINTING: self.max_utterance_s, State.TRANSCRIBING: self.transcribe_timeout_s,
              State.FOLLOW_UP: self.follow_up_s, State.AWAITING_CONFIRMATION: self.confirm_window_s,
-             State.ERROR: self.error_hold_s}.get(self.state)
+             State.ERROR: self.error_hold_s + (ERROR_SPEECH_GRACE_S if self.error_speech else 0.0)}.get(self.state)
         return None if t is None else self.entered_at + t
 
     @property
@@ -171,7 +175,7 @@ class VoiceStateMachine:
         if self.state == State.SPEAKING:
             return self.echo_mode == "headphones"
         return self.state in (State.LISTENING, State.ENDPOINTING, State.FOLLOW_UP,
-                              State.AWAITING_CONFIRMATION)
+                              State.AWAITING_CONFIRMATION, State.ERROR)
 
     # ------------------------------------------------------------------ control
     def enable(self, source: str) -> List[Action]:
@@ -218,10 +222,17 @@ class VoiceStateMachine:
     def speech_start(self) -> List[Action]:
         if self.state == State.AWAITING_CONFIRMATION:
             return []                 # the answer is captured inside the window; the window is NOT extended
+        if self.state == State.ERROR:
+            self.error_speech = True  # only for the control commands; the hold is extended once, by a fixed time
+            return []
         if self.state in (State.LISTENING, State.FOLLOW_UP):
             self._go(State.ENDPOINTING, "speech_start")
             return []
         raise InvalidEvent(f"speech_start in {self.state.value}")
+
+    def error_speech_done(self) -> None:
+        """The speech heard during the error hold was no command: the normal hold applies again."""
+        self.error_speech = False
 
     def speech_end(self, truncated: bool = False) -> List[Action]:
         self._require(State.ENDPOINTING)
@@ -252,10 +263,11 @@ class VoiceStateMachine:
         return []
 
     def barge_in(self, source: str) -> List[Action]:
-        """Interrupt a reply: stop playback, cancel the turn. Wake → listening; UI/hotkey/voice → standby."""
+        """Interrupt a reply: stop playback, cancel the turn. Wake → listening; UI/hotkey/voice → standby. In the error
+        state the same (not for a wake word) silences the error notice and ends the hold."""
         if source not in BARGE_SOURCES:
             raise InvalidEvent("unknown barge-in source")
-        if self.state not in (State.SPEAKING, State.THINKING):
+        if self.state not in (State.SPEAKING, State.THINKING) and not (self.state == State.ERROR and source != "wake"):
             return []
         self._go(State.LISTENING if source == "wake" else State.STANDBY, f"barge_in:{source}")
         return [Action.FLUSH_OUTPUT, Action.CANCEL_TURN]
@@ -322,7 +334,7 @@ class VoiceStateMachine:
             return [Action.DECIDE_SAVE_NO, Action.CLEAR_BUFFERS]   # silence/timeout = No
         if s == State.ERROR:
             self._go(State.STANDBY, "error_done")
-            return []
+            return [Action.CLEAR_BUFFERS]
         return []
 
 

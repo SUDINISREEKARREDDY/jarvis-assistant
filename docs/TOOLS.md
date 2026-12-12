@@ -121,7 +121,10 @@ without `enabled_tools`, like the owner's, enables them).
   **`, unary minus/plus. Names, calls, attributes, strings, comparisons, bit operators, `1e999`, `nan`/`inf`, unicode
   digits, `1_000` and hexadecimal are refused. Bounds: at most 60 syntax nodes, exponent ≤ 64, every intermediate
   and the result ≤ 10^15 (`9**9**9` → "That number is too large for me to say."), non-zero results below 10^-9
-  refused, division by zero refused. Spoken: "That's 180." (thousands separators, at most 6 decimals).
+  refused, division by zero refused. Spoken: "12 times 15 is 180." (Run 9: the question is said back, so that a misheard
+  number is noticed; thousands separators, at most 6 decimals in the answer). The question is rebuilt from the parsed
+  numbers and fixed operator words, never copied from what was said. If it is longer than 120 characters, only "That's
+  25." is said.
   The router turns spoken words into operators: times, x, multiplied by, divided by, over, plus, minus, to the power
   of, squared, cubed, mod; the whole utterance may contain only digits, operators and those words, so "what is 12 times
   my age" stays chat.

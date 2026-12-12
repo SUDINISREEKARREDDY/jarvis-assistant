@@ -313,3 +313,14 @@ Yes; exception E8: "Yes, approve E8 (Recommended)"; GitHub: push and open the pu
    No checklist item is marked as passed and no delay is given. Documents keep four labels apart: MEASURED, DERIVED,
    SYNTHETIC and OWNER-REPORTED. Still untested live: speakers mode, the wake word, false wakes, the app launcher, barge-in,
    the save question and the Stop forms.
+4. **"Stop listening" is heard during the error hold too.** For 3 s after an error nothing spoken was heard, although the
+   directive asks for an explicit way to stop listening at all times. Now speech is captured there, and only the three
+   fixed control commands count: "stop listening" mutes, "stop" silences the notice, "goodbye" ends the conversation and asks
+   the save question. Anything else, unclear speech included, is ignored without a reply and never reaches the model or a
+   tool. The hold waits for speech that has begun, at most 3 s more. A wake word still does nothing there. Tested with fakes
+   and the fake-device live loop only, not with a real microphone.
+5. **The calculator says the question back** ("12 times 15 is 180."), so a misheard number is noticed. The sentence is
+   rebuilt from the parsed numbers and fixed operator words, never copied from what was said; above 120 characters only
+   the answer is said. Brackets are spoken ("open bracket 2 plus 3 close bracket times 4"), because "2 plus 3 times 4 is
+   20" would sound wrong. `convert_units` already repeated the question; tests now pin that for every unit.
+6. **Order.** The two fixes (V5) were done before the README (V4), so that its test counts are final.

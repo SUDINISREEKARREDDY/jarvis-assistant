@@ -254,6 +254,9 @@ class Soak:
             await self.utter("what is two plus two")
             await self.settle()
             self.client.fail = ""
+            if d.sm.state == State.ERROR and r.random() < 0.5:    # Run 9: "stop listening" is heard here too
+                await self.utter("stop listening")
+                assert d.sm.state == State.MUTED
         elif kind == "session_lost":
             self.client.fail = "session_not_found"
             await self.utter("what is two plus two")

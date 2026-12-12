@@ -8,6 +8,8 @@ from __future__ import annotations
 import ast
 import inspect
 import json
+import random
+import re
 import time
 
 import pytest
@@ -163,11 +165,74 @@ def test_speak_number(value, spoken):
 async def test_calculate_through_the_registry(tmp_path):
     reg, _ = make(tmp_path)
     r = await reg.run("calculate", {"expression": "12 * 15"}, ctx())
-    assert (r.code, r.speech) == ("ok", "That's 180.")
+    assert (r.code, r.speech) == ("ok", "12 times 15 is 180.")
     r = await reg.run("calculate", {"expression": "9**9**9"}, ctx())
     assert r.code == "too_large" and "too large" in r.speech
     r = await reg.run("calculate", {"expression": "1/0"}, ctx())
     assert (r.code, r.speech) == ("division_by_zero", "I can't divide by zero.")
+
+
+@pytest.mark.parametrize("expr,speech", [
+    ("12 * 15", "12 times 15 is 180."), ("17+25", "17 plus 25 is 42."), ("1000 - 1", "1,000 minus 1 is 999."),
+    ("144 / 12", "144 divided by 12 is 12."), ("7 % 3", "7 modulo 3 is 1."), ("7 // 2", "7 floor divided by 2 is 3."),
+    ("2 ** 10", "2 to the power of 10 is 1,024."), ("3 **2", "3 squared is 9."), ("3**3", "3 cubed is 27."),
+    ("2 ** 3 ** 2", "2 to the power of 3 squared is 512."), ("2 ** 2 ** 3", "2 to the power of 2 cubed is 256."),
+    ("-4 + 10", "minus 4 plus 10 is 6."), ("7 - -3", "7 minus minus 3 is 10."), ("+3 * 2", "3 times 2 is 6."),
+    ("(2 + 3) * 4", "open bracket 2 plus 3 close bracket times 4 is 20."), ("(5) - 3", "open bracket 5 close bracket minus 3 is 2."),
+    ("2 * -(3)", "2 times minus open bracket 3 close bracket is -6."),
+    ("1.50 * .5", "1.5 times 0.5 is 0.75."), ("0.0000125 * 8", "0.0000125 times 8 is 0.0001."), ("5. + 1", "5 plus 1 is 6."),
+    ("1234567 + 0", "1,234,567 plus 0 is 1,234,567."), ("1 / 3", "1 divided by 3 is 0.333333."),
+    ("5", "That's 5."), ("-5", "That's -5."), ("(5)", "That's 5."),                 # nothing to repeat
+])
+async def test_the_answer_repeats_the_question(tmp_path, expr, speech):
+    """Run 9: a misheard number is noticed, because the sum is said back with the answer."""
+    reg, _ = make(tmp_path)
+    r = await reg.run("calculate", {"expression": expr}, ctx())
+    assert (r.code, r.speech) == ("ok", speech)
+
+
+def test_a_question_too_long_to_repeat_is_answered_alone():
+    ones = lambda n: "+".join(["1"] * n)                                                             # noqa: E731
+    n = 1
+    while len(" plus ".join(["1"] * (n + 1))) <= tools_local.MAX_ECHO_CHARS:
+        n += 1
+    assert tools_local.speak_calculation(ones(n), n) == " plus ".join(["1"] * n) + f" is {n}."
+    assert tools_local.speak_calculation(ones(n + 1), n + 1) == f"That's {n + 1}."
+
+
+async def test_the_spoken_sum_is_bounded_and_holds_only_numbers_and_fixed_words(tmp_path):
+    reg, _ = make(tmp_path)
+    r = random.Random(95)
+    allowed = {"that's", "plus", "minus", "times", "divided", "by", "floor", "modulo", "to", "the", "power", "of", "squared",
+               "cubed", "open", "close", "bracket", "is"}
+    numbers = ["1", "2", "3", "37", "4.5", "1000", ".5", "0.001"]
+    answered = 0
+    for _ in range(3000):
+        expr = r.choice(["", "-", "("]) + r.choice(numbers)
+        for _ in range(r.randint(0, 12)):
+            expr += r.choice([" ", ""]) + r.choice(["+", "-", "*", "/", "//", "%", "**", ") + (", "*-", "- ("]) + r.choice(numbers)
+        expr += ")" * max(0, expr.count("(") - expr.count(")"))
+        res = await reg.run("calculate", {"expression": expr}, ctx())
+        if res.code != "ok":
+            continue
+        answered += 1
+        assert len(res.speech) <= tools_local.MAX_ECHO_CHARS + 30, expr
+        for w in res.speech.rstrip(".").split():
+            assert w.lower() in allowed or re.fullmatch(r"-?[0-9][0-9,]*(\.[0-9]+)?", w), (expr, w)
+        assert res.speech.endswith(f"{speak_number(evaluate(expr))}."), expr
+    assert answered > 1000
+
+
+@pytest.mark.parametrize("heard,speech", [
+    ("What is seventeen times twenty-three?", "17 times 23 is 391."), ("what is 3 squared", "3 squared is 9."),
+    ("how much is 1,000 minus 1", "1,000 minus 1 is 999."), ("Convert five kilometers to miles.", "5 kilometres is about 3.11 miles."),
+    ("how many feet are in one mile", "1 mile is 5,280 feet."), ("convert minus forty celsius to fahrenheit",
+                                                              "-40 degrees Celsius is -40 degrees Fahrenheit."),
+])
+async def test_what_was_heard_is_said_back(tmp_path, heard, speech):
+    reg, _ = make(tmp_path)
+    r = await Orchestrator(reg).handle(heard, ctx())
+    assert (r.kind, r.speech) == ("tool", speech)
 
 
 async def test_audit_holds_a_digest_never_the_expression(tmp_path):
@@ -175,7 +240,7 @@ async def test_audit_holds_a_digest_never_the_expression(tmp_path):
     await reg.run("calculate", {"expression": "31337 * 4242"}, ctx())
     await reg.run("convert_units", {"value": "27182", "from_unit": "mile", "to_unit": "kilometre"}, ctx())
     raw = "".join(f.read_text() for f in (tmp_path / "audit").glob("*"))
-    assert "31337" not in raw and "4242" not in raw and "27182" not in raw and "That's" not in raw
+    assert "31337" not in raw and "4242" not in raw and "27182" not in raw and "times" not in raw
     assert [r["tool"] for r in audit_lines(tmp_path)] == ["calculate", "convert_units"]
 
 
@@ -216,6 +281,20 @@ async def test_convert_units_speech(tmp_path, args, speech):
     reg, _ = make(tmp_path)
     r = await reg.run("convert_units", args, ctx())
     assert r.speech == speech
+
+
+@pytest.mark.parametrize("value", ["5", "1", "-40", "0.5", "999999999999.999999", "123456"])
+async def test_a_conversion_repeats_the_number_and_the_unit(tmp_path, value):
+    """Every unit: the sentence starts with the number and the unit that were heard, and stays short."""
+    reg, _ = make(tmp_path)
+    for unit, (category, _f) in tools_local.UNITS.items():
+        other = next(u for u, (c, _x) in tools_local.UNITS.items() if c == category and u != unit)
+        r = await reg.run("convert_units", {"value": value, "from_unit": unit, "to_unit": other}, ctx())
+        if r.code == "below_absolute_zero":
+            continue
+        one = value == "1"
+        assert r.code == "ok" and len(r.speech) <= 120
+        assert r.speech.startswith(f"{speak_number(float(value))} {tools_local.SPOKEN_UNIT[unit][0 if one else 1]} is "), r.speech
 
 
 # ------------------------------------------------------------------ routing (rules first)
@@ -279,7 +358,7 @@ async def test_routed_calculation_end_to_end_through_the_orchestrator(tmp_path):
     reg, _ = make(tmp_path)
     o = Orchestrator(reg)
     r = await o.handle("what is 12 times 15", ctx())
-    assert (r.kind, r.speech) == ("tool", "That's 180.")
+    assert (r.kind, r.speech) == ("tool", "12 times 15 is 180.")
     r = await o.handle("convert 5 miles to kilometres", ctx())
     assert (r.kind, r.speech) == ("tool", "5 miles is about 8.05 kilometres.")
     r = await o.handle("what is 9 to the power of 9 to the power of 9", ctx())
@@ -298,7 +377,7 @@ async def test_taint_rule_unchanged_tier_0_after_a_document_read(tmp_path):
     o = Orchestrator(reg)
     from backend.agent.orchestrator import Step
     r = await o.run_plan([Step("calculate", {"expression": "2+2"})], ctx(), tainted=True)
-    assert (r.kind, r.speech) == ("tool", "That's 4.")
+    assert (r.kind, r.speech) == ("tool", "2 plus 2 is 4.")
 
 
 @pytest.mark.parametrize("src", ["x", "1 << 2", "1 >> 2", "1 | 2", "1 & 2", "1 ^ 2", "~1", "not 1", "f(1)", "a.b",

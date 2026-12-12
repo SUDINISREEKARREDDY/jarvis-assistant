@@ -85,7 +85,7 @@ def check_transition(src: State, dst: State, reason: str) -> None:
 
 FORWARD = {S.MUTED: [0], S.STANDBY: [2], S.WAKE_DETECTED: [3], S.LISTENING: [4], S.ENDPOINTING: [5],   # event numbers
            S.TRANSCRIBING: [6], S.THINKING: [7, 7, 8], S.SPEAKING: [8, 9, 10], S.FOLLOW_UP: [4, 10],
-           S.AWAITING_CONFIRMATION: [11], S.ERROR: [1]}
+           S.AWAITING_CONFIRMATION: [11], S.ERROR: [1, 4, 9]}
 
 
 def fuzz_state(seed: int, cases: int, steps: int = 40) -> Dict[str, int]:
@@ -132,8 +132,9 @@ def fuzz_state(seed: int, cases: int, steps: int = 40) -> Dict[str, int]:
                 elif ev == 8:
                     acts = sm.reply_done()
                 elif ev == 9:
-                    acts = sm.barge_in(r.choice(["wake", "ui", "hotkey", "voice"]))
-                    assert bool(acts) is (before in (S.SPEAKING, S.THINKING)), case
+                    src = r.choice(["wake", "ui", "hotkey", "voice"])
+                    acts = sm.barge_in(src)                            # Run 9: also ends the error hold (not a wake word)
+                    assert bool(acts) is (before in (S.SPEAKING, S.THINKING) or before == S.ERROR and src != "wake"), case
                 elif ev == 10:
                     acts = sm.ask_confirmation("save")
                 elif ev == 11:

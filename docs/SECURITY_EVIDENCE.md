@@ -30,7 +30,7 @@ Tables 1 and 2 cover every rule whose text this repository or the Product Owner'
 | D9 | Tool execution must be allowlisted | `backend/agent/registry.py::Registry`<br>`backend/agent/schema.py::validate`<br>`backend/agent/llm_router.py::LLMRouter` | `tests/test_agent.py::test_unknown_tool_is_refused_and_audited`<br>`tests/test_agent.py::test_disabled_tool_is_refused`<br>`tests/test_agent.py::test_invalid_arguments_refused_with_a_generic_message`<br>`tests/test_agent.py::test_unsupported_schemas_are_refused`<br>`tests/test_agent.py::test_llm_only_sees_enabled_tools_and_never_controls`<br>`tests/test_agent.py::test_llm_cannot_pass_bad_arguments`<br>`tests/test_agent_static.py::test_product_code_registers_no_tool_above_tier_2` |  |
 | D10 | Sensitive actions must be auditable | `backend/agent/audit.py::AuditLog`<br>`backend/agent/audit.py::ensure_writable`<br>`backend/agent/registry.py::run` | `tests/test_agent.py::test_audit_file_is_owner_only_append_only_and_has_digests`<br>`tests/test_agent.py::test_audit_refuses_symlinks_and_open_permissions`<br>`tests/test_agent.py::test_tier3_summary_is_redacted`<br>`tests/test_security_static.py::test_no_audit_log_no_action`<br>`tests/test_security_static.py::test_audit_lines_of_every_tool_hold_digests_only`<br>`tests/test_agent_local_tools.py::test_audit_holds_a_digest_never_the_expression` | **Gap found and fixed in Run 8** (see below). |
 | D11 | Microphone activity must be visible | `backend/api/voice.py::push_status`<br>`voice/daemon.py::status`<br>`frontend/src/components/MicIndicator.jsx` | `voice/tests/test_daemon.py::test_status_loop_pushes_changes`<br>`tests/test_voice_api.py::test_status_round_trip`<br>`tests/test_voice_api.py::test_offline_after_missing_heartbeats`<br>`frontend/src/__tests__/voice.test.jsx::shows the mic in the top bar and Stop really mutes`<br>`frontend/src/__tests__/voice.test.jsx::offline daemon: no top-bar indicator, a clear message` | While the backend is down the page cannot show the state; the macOS microphone indicator still does. The macOS indicator itself was never observed (no live session yet). |
-| D12 | An explicit way to stop listening | `voice/state.py::stop`<br>`voice/daemon.py::control`<br>`voice/live.py::handle_key`<br>`backend/api/voice.py::control` | `voice/tests/test_state.py::test_stop_from_every_state_mutes_and_closes_input`<br>`voice/tests/test_state.py::test_resume_only_by_ui_or_hotkey_never_voice`<br>`voice/tests/test_daemon.py::test_stop_listening_by_voice_closes_input_and_voice_cannot_resume`<br>`voice/tests/test_daemon.py::test_hard_stop_from_ui_while_speaking`<br>`voice/tests/test_mic_source.py::test_stop_closes_the_stream_and_wakes_a_blocked_reader_within_200ms`<br>`voice/tests/test_live_loop.py::test_keys_cover_every_stop_form_and_never_resume_by_voice`<br>`tests/test_voice_api.py::test_control_queue_bound_never_blocks_stop` |  |
+| D12 | An explicit way to stop listening | `voice/state.py::stop`<br>`voice/daemon.py::control`<br>`voice/live.py::handle_key`<br>`backend/api/voice.py::control` | `voice/tests/test_state.py::test_stop_from_every_state_mutes_and_closes_input`<br>`voice/tests/test_state.py::test_resume_only_by_ui_or_hotkey_never_voice`<br>`voice/tests/test_daemon.py::test_stop_listening_by_voice_closes_input_and_voice_cannot_resume`<br>`voice/tests/test_error_commands.py::test_spoken_stop_listening_works_in_the_error_state`<br>`voice/tests/test_daemon.py::test_hard_stop_from_ui_while_speaking`<br>`voice/tests/test_mic_source.py::test_stop_closes_the_stream_and_wakes_a_blocked_reader_within_200ms`<br>`voice/tests/test_live_loop.py::test_keys_cover_every_stop_form_and_never_resume_by_voice`<br>`tests/test_voice_api.py::test_control_queue_bound_never_blocks_stop` |  |
 
 ## 2. Controls documented in this repository
 
@@ -94,13 +94,13 @@ The backend was started on test port 18431 with a temporary database and stopped
 | `POST /voice/agent` without the token | 401 `voice_unauthorized` |
 | files in the data folder | all `-rw-------`; folders `drwx------` |
 
-## 6. Result of the mapped tests (MEASURED 2026-12-12)
+## 6. Result of the mapped tests (MEASURED 2026-12-12, Run 9)
 
-`.venv/bin/python -m tools.security_evidence`: 28 rules, 173 mapped tests (one parametrised test counts once here and
+`.venv/bin/python -m tools.security_evidence`: 28 rules, 174 mapped tests (one parametrised test counts once here and
 several times below), 0 broken references, all passed.
 
 | Suite | Result |
 |---|---|
 | Backend | 504 passed |
-| Voice | 149 passed |
+| Voice | 155 passed |
 | Frontend | 9 passed (the tool selects the named tests only) |

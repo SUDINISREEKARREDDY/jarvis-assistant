@@ -13,7 +13,7 @@ from __future__ import annotations
 import ast
 import math
 import time
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from backend.agent.registry import Registry, ToolContext, ToolResult, ToolSpec
 from backend.agent.tools_basic import NO_ARGS, _DAYS, _MONTHS
@@ -169,12 +169,54 @@ def speak_number(value: Number) -> str:
     return "0" if text in ("-0", "") else text
 
 
+MAX_ECHO_CHARS = 120           # a longer spoken sum is not repeated, only answered
+# "^" and "~" stand for "**" and "//" while the sum is split (neither can occur in an expression)
+_OP_WORDS = {"+": "plus", "-": "minus", "*": "times", "/": "divided by", "~": "floor divided by", "%": "modulo",
+             "^": "to the power of", "(": "open bracket", ")": "close bracket"}
+
+
+def _tokens(expr: str) -> List[str]:
+    expr = expr.replace("**", "^").replace("//", "~")
+    return "".join(f" {ch} " if ch in _OP_WORDS else ch for ch in expr).split()
+
+
+def _speak_literal(digits: str) -> str:
+    whole, _, fraction = digits.partition(".")
+    fraction = fraction.rstrip("0")
+    return f"{int(whole or 0):,}" + (f".{fraction}" if fraction else "")
+
+
+def speak_calculation(expr: str, value: Number) -> str:
+    """The answer with the question in front ("12 times 15 is 180."), so that a misheard number is noticed (Run 9).
+    ``expr`` has passed ``evaluate``. The sentence is rebuilt from its numbers and fixed words, never copied."""
+    tokens = _tokens(expr)
+    words: List[str] = []
+    sums = 0
+    for i, t in enumerate(tokens):
+        before = tokens[i - 1] if i else "("
+        if t not in _OP_WORDS:
+            power = {"2": "squared", "3": "cubed"}.get(t) if before == "^" and tokens[i + 1:i + 2] != ["^"] else None
+            if power:
+                words[-1] = power
+            else:
+                words.append(_speak_literal(t))
+        elif t in "+-" and before in _OP_WORDS and before != ")":            # a sign, not a sum
+            words += ["minus"] if t == "-" else []
+        else:
+            sums += t not in "()"
+            words.append(_OP_WORDS[t])
+    question = " ".join(words)
+    if not sums or len(question) > MAX_ECHO_CHARS:
+        return f"That's {speak_number(value)}."
+    return f"{question} is {speak_number(value)}."
+
+
 async def calculate(args: Dict[str, Any], ctx: ToolContext) -> ToolResult:
     try:
         value = evaluate(args["expression"])
     except CalcError as e:
         return ToolResult(e.reason, e.speech)
-    return ToolResult("ok", f"That's {speak_number(value)}.", {"value": value})
+    return ToolResult("ok", speak_calculation(args["expression"], value), {"value": value})
 
 
 # ------------------------------------------------------------------------------------------- convert_units
