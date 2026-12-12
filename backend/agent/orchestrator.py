@@ -49,6 +49,7 @@ class AgentReply:
     results: List[ToolResult] = field(default_factory=list)
     pending: Optional[PendingConfirmation] = None
     code: str = "ok"
+    tool: str = ""                           # Run 10: the tool the request was routed to
 
 
 class Orchestrator:
@@ -62,6 +63,7 @@ class Orchestrator:
         self.max_steps = max_steps
         self.clock = clock
         self.confirm_window_s = confirm_window_s
+        self.capabilities = ""                # Run 10: what the language model is told about the tools (factory)
 
     async def route(self, text: str) -> Intent:
         intent = self.rules.route(text)
@@ -80,7 +82,9 @@ class Orchestrator:
             return AgentReply("control", command=intent.name)
         if intent.kind == "chat":
             return AgentReply("chat")
-        return await self.run_plan([Step(intent.name, intent.args)], ctx)
+        reply = await self.run_plan([Step(intent.name, intent.args)], ctx)
+        reply.tool = intent.name
+        return reply
 
     async def run_plan(self, steps: List[Step], ctx: ToolContext, *, tainted: bool = False,
                        results: Optional[List[ToolResult]] = None) -> AgentReply:

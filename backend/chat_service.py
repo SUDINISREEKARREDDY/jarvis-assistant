@@ -171,6 +171,12 @@ def _session_view(request: Request, s: Session) -> Dict[str, Any]:
             "expires_in_seconds": st.sessions.expires_in(s)}
 
 
+def _voice_extra(st) -> str:
+    """Run 10: what the voice tools can do and just did. The voice router provides it, so the agent is not imported here."""
+    provide = getattr(st, "voice_extra", None)
+    return provide() if provide is not None else ""
+
+
 # ------------------------------------------------------------------ POST /chat
 @router.post("/chat")
 async def chat(body: ChatRequest, request: Request) -> Dict[str, Any]:
@@ -219,8 +225,8 @@ async def _run_turn(request: Request, session: Optional[Session], message: str) 
             available = session.messages_available()
             history = session.history_newest_first()
         memories = await st.db.run(load_memories)                 # read only, never written here
-        plan = plan_first(memories, history, message,
-                          voice=session is not None and session.mode == "voice")
+        voice = session is not None and session.mode == "voice"
+        plan = plan_first(memories, history, message, voice=voice, voice_extra=_voice_extra(st) if voice else "")
         result = await st.ollama.chat(plan)
         # Lengths only: prompt and answer text are never logged (P0 line, word for word).
         logger.info("chat ok model=%s fallback=%s chars_in=%d chars_out=%d",
@@ -331,7 +337,8 @@ async def _run_stream_turn(request: Request, session: Session, message: str,
         available = session.messages_available()
         history = session.history_newest_first()
         memories = await st.db.run(load_memories)                 # read only, never written here
-        plan = plan_first(memories, history, message, voice=session.mode == "voice")
+        voice = session.mode == "voice"
+        plan = plan_first(memories, history, message, voice=voice, voice_extra=_voice_extra(st) if voice else "")
         handle.put("start", {"session_id": session.id, "turn": session.total_turns + 1})
         result: Optional[ChatResult] = None
         deltas = 0

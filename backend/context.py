@@ -150,7 +150,8 @@ def build_candidates(turns_newest_first: Sequence[StoredTurn]) -> Tuple[Turn, ..
     return tuple(out)
 
 
-def build_system(memories: Sequence[str], candidates: Sequence[Turn], *, voice: bool = False) -> str:
+def build_system(memories: Sequence[str], candidates: Sequence[Turn], *, voice: bool = False,
+                 voice_extra: str = "") -> str:
     system = SYSTEM_PROMPT
     if memories:
         safe = [prompt_safe(m) for m in memories]
@@ -161,7 +162,7 @@ def build_system(memories: Sequence[str], candidates: Sequence[Turn], *, voice: 
     if any(t.redacted for t in candidates):
         system += REDACTION_NOTICE
     if voice:
-        system += VOICE_STYLE
+        system += VOICE_STYLE + voice_extra         # Run 10: what the tools can do and just did (voice mode only)
     return system
 
 
@@ -187,9 +188,9 @@ def select_history(newest_first: Sequence[Turn], budget: int,
 
 
 def plan_first(memories: Sequence[str], turns_newest_first: Sequence[StoredTurn],
-               current: str, *, voice: bool = False) -> PromptPlan:
+               current: str, *, voice: bool = False, voice_extra: str = "") -> PromptPlan:
     candidates = build_candidates(turns_newest_first)
-    system = build_system(memories, candidates, voice=voice)
+    system = build_system(memories, candidates, voice=voice, voice_extra=voice_extra)
     fixed = fixed_estimate(system, current)
     history = select_history(candidates, max(0, PROMPT_BUDGET - fixed))
     return PromptPlan(system, current, history, candidates, fixed, len(memories))

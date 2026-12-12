@@ -6,6 +6,7 @@ import time
 from typing import Optional
 
 from backend.agent.audit import AuditLog
+from backend.agent.capabilities import capability_text
 from backend.agent.config import AgentConfig, load_agent_config
 from backend.agent.llm_router import LLMRouter, ollama_complete
 from backend.agent.orchestrator import Orchestrator
@@ -29,4 +30,6 @@ def build_agent(settings, *, config: Optional[AgentConfig] = None, audit: Option
     register_local(registry)                      # Run 8 (W1): Tier 0 local tools
     register_mac(registry, cfg, launcher=launcher, home=home)
     llm = LLMRouter(ollama_complete(settings, transport=ollama_transport), registry)
-    return Orchestrator(registry, llm=llm, llm_enabled=settings.agent_llm_routing, clock=clock)
+    orch = Orchestrator(registry, llm=llm, llm_enabled=settings.agent_llm_routing, clock=clock)
+    orch.capabilities = capability_text(registry.enabled, cfg.apps, [os.path.basename(r) for r in cfg.approved_roots])
+    return orch

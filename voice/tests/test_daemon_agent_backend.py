@@ -99,3 +99,17 @@ async def test_ordinary_questions_still_stream_from_the_model(tmp_path):
         await settle(d)
         assert d.tts.spoken == ["Two plus two is four."] and len(ollama.requests) == 1
         assert d.session_id is not None and launches == [] and d.sm.state == State.FOLLOW_UP
+
+
+async def test_the_model_knows_what_the_tools_just_did(tmp_path):
+    """Run 10, the second half of the live finding: "you just opened Safari" was answered with "I have no permission"."""
+    async with stack(tmp_path) as (app, ollama, d, launches, base):
+        await say(d, "Hey JARVIS, open Safari.")
+        await settle(d)
+        ollama.replies.append(["Yes, Safari is open."])
+        await say(d, "You just opened Safari.", wake=False)
+        await settle(d)
+        assert d.tts.spoken == ["Opening Safari.", "Yes, Safari is open."] and launches == ["com.apple.Safari"]
+        (request,) = ollama.requests
+        assert "JARVIS's tools did this, oldest first: opened Safari. This is true" in request["messages"][0]["content"]
+        assert [m["content"] for m in request["messages"][1:]] == ["You just opened Safari."]

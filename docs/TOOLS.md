@@ -94,6 +94,12 @@ Visual Studio Code." The list comes from the live configuration. The audit log g
 ambiguous ("start a timer", "open a conversation", "switch to Hindi", "open the door") is still an ordinary question for the model.
 A capitalised name that is not an app ("open Paris") is refused in the same way: a wrong refusal is better than an invented answer.
 
+**What the language model knows about the tools (Run 10).** A voice turn that no rule matched is answered by the model. Its system
+prompt now ends with the list of what JARVIS can do by voice, built from the enabled tools, the allowed apps and the approved folders
+(`backend/agent/capabilities.py`), and with what the tools did in the last five minutes, at most three notes in fixed words ("opened
+Safari"). The notes hold no file names, no document text and nothing the user said. They live in memory, are never saved or logged,
+and `/voice/agent` still takes no session id. A failed launch is noted as failed. The text chat's prompt is unchanged.
+
 ### 6.2 Approved folders (Tier 2)
 - **Approved roots are EMPTY by default**: both folder tools refuse ("No folders are approved yet") until roots are
   listed in the agent config file. Run 5 created `~/JARVIS-Files` (D10, with `hello.txt`) and approved only that folder.

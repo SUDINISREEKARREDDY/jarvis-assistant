@@ -14,7 +14,8 @@ The backend never captures audio. The separate voice daemon (``voice/``) is a cl
   rules-first router and the agent (``backend/agent``). Reply: ``{"kind": "control", "name"}``,
   ``{"kind": "tool", "speech", "code"}``, ``{"kind": "confirm", "prompt"}`` (reserved for Tier 3, unused) or
   ``{"kind": "chat"}`` (the daemon then streams an ordinary chat turn). Token-protected like the other daemon
-  routes. The text is never logged; the audit log keeps only tool names, codes and argument digests.
+  routes. The text is never logged; the audit log keeps only tool names, codes and argument digests. Run 10: the
+  outcome is kept in memory for five minutes as fixed words ("opened Safari"), for the next voice turn's prompt.
 
 Voice is off unless ``JARVIS_VOICE_ENABLED=true``; then daemon routes are refused with 403 ``voice_disabled``.
 No transcript, session id or audio ever passes through these routes or their logs.
@@ -37,6 +38,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.agent.audit import AuditUnavailable
+from backend.agent.capabilities import ActionNotes, voice_extra
 from backend.agent.config import AgentConfigError
 from backend.agent.factory import build_agent
 from backend.agent.registry import ToolContext
@@ -191,6 +193,8 @@ async def voice_lifespan(app: FastAPI) -> AsyncIterator[None]:
     hub = VoiceHub(enabled=settings.voice_enabled, offline_after_s=settings.voice_offline_after_s)
     app.state.voice = hub
     app.state.voice_agent = None
+    app.state.voice_notes = ActionNotes(hub.clock)          # Run 10: what the tools just did, for the next voice turn
+    app.state.voice_extra = lambda: voice_extra(app.state)
     if hub.enabled:
         # Tests may inject {"launcher", "home", "clock"}; production never sets agent_overrides, so the real
         # launcher is used (and only ever for an allowlisted app).
@@ -320,6 +324,8 @@ async def agent(request: Request) -> Dict[str, Any]:
     except AuditUnavailable:                       # no audit, no action (already logged by type)
         raise _err(503, "agent_unavailable", "The agent is unavailable (see the server log).") from None
     log.info("voice agent kind=%s code=%s", reply.kind, reply.code)
+    if reply.results:
+        request.app.state.voice_notes.add(reply.tool, reply.code, reply.results[-1].data.get("app"))
     if reply.kind == "control":
         return {"kind": "control", "name": reply.command}
     if reply.kind == "chat":

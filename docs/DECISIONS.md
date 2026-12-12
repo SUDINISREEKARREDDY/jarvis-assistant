@@ -341,3 +341,10 @@ Reproduced offline: "open Spotify" matched no rule, and the model's prompt said 
 1. **An app that is not allowed is refused by the code, with the live list.** See `TOOLS.md` §6.1. In a check with computer-made
    speech the recogniser wrote app names with a capital letter, except "terminal" and "calculator", and also "Switch to Hindi". So
    the rule uses capitals, a list of known app words, and a list of languages, days and months that are never apps.
+2. **The model is told what the tools can do, and what they just did, in voice mode only.** The notes ("opened Safari") are held by
+   the running app and added to the next voice turn's prompt. The alternative, a system note posted into the session, would have
+   needed a session id on `/voice/agent` or a transcript entry. The notes are shared by all voice sessions of this one-user app.
+3. **MEASURED with the real `qwen3:4b`, one run, typed text, mock launcher, no audio.** Before: "can you open apps?" was answered "I
+   don't have the ability to open apps directly". After: "I can open Safari, Notes, Calendar, and Visual Studio Code", and "you just
+   opened Safari" got "Safari is open". One run shows the direction, it is not a score: a prompt guides a model and cannot force it.
+   The refusal of an app that is not allowed does not depend on the model at all.
