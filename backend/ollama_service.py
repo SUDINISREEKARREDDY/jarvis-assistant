@@ -56,6 +56,9 @@ tag is still held. Every model NOT in that list (the default list is empty) keep
 E6 hold-back exactly (fail closed). The payload, ``chat``/``_chat_once``,
 ``strip_reasoning``, the final reply, what is saved and the retry/fallback rules
 (``_StartDetector``) are unchanged.
+
+Run 9 (exception E8, approved 2026-12-12, streaming path only): the stream's lines are split at ``\\n`` only
+(``_ndjson_lines``), so a raw U+0085, U+2028 or U+2029 inside a reply no longer breaks it.
 """
 from __future__ import annotations
 
@@ -357,6 +360,19 @@ class _ThinkFilter:
 _STARTED = object()                   # private marker from _stream_once to chat_stream; never leaves this module
 
 
+async def _ndjson_lines(chunks: AsyncIterator[bytes]) -> AsyncIterator[str]:
+    """E8: the lines of Ollama's stream, split at ``\\n`` only (a trailing ``\\r`` is dropped). httpx's ``aiter_lines``
+    also splits at U+0085, U+2028 and U+2029, which are ordinary characters inside a JSON string, so a reply holding
+    one of them ended as ``ollama_bad_response``. Decoding whole lines keeps split characters intact."""
+    buf = b""
+    async for chunk in chunks:
+        *lines, buf = (buf + chunk).split(b"\n")
+        for line in lines:
+            yield line.removesuffix(b"\r").decode("utf-8", "replace")
+    if buf:
+        yield buf.removesuffix(b"\r").decode("utf-8", "replace")
+
+
 class _StartDetector:
     """The Run 4 streaming filter, kept ONLY to decide when a stream counts as started for the retry and
     fallback rules (``chat_stream``): exactly when the Run 4 filter would have shown the first text. Its
@@ -601,7 +617,7 @@ class OllamaService:
                         raise ModelNotFound()
                     logger.error("ollama error model=%s status=%d", model, response.status_code)
                     raise OllamaError()
-                async for line in response.aiter_lines():
+                async for line in _ndjson_lines(response.aiter_bytes()):      # E8: split at \n only
                     if not line.strip():
                         continue
                     try:

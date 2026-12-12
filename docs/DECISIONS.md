@@ -273,7 +273,7 @@ exceptions are as they were.
 15. **W3: the E7 filter finds tags on the original text.** An index found in `text.lower()` is wrong after `İ`
     (U+0130), whose lower case is two characters; the live view then lost letters. The saved reply was always right and no
     reasoning was shown. The E7 file is in scope for this fix; nothing else in it changed.
-16. **Proposal E8 (protected file, NOT applied): split Ollama's stream at `\n` only.** `_stream_once` in
+16. **Proposal E8 (protected file, not applied in Run 8; approved and applied in Run 9): split Ollama's stream at `\n` only.** `_stream_once` in
     `backend/ollama_service.py` uses httpx's `aiter_lines()`, which also splits at a raw U+0085, U+2028 or U+2029. A
     reply holding one of them unescaped would end as `ollama_bad_response`. Reproduced with httpx's line decoder; not seen
     from a real Ollama. Fix: the same small line reader as `voice/backend_client.py::_sse_lines`, plus its test.
@@ -295,3 +295,13 @@ exceptions are as they were.
     conversions reached a tool. With the second look at number words it is 269 of 342; the rest were misheard. Three voice tests used "what
     is two plus two" as a question for the model. Their question is now "tell me about two plus two"; their checks are
     unchanged.
+
+## Run 9 (2026-12-12, branch `run9`) — Product Owner answers and how they were applied
+
+Answers to the permission questions (one call, 2026-12-12 about 17:37 IST): start and stop Ollama for the live checks:
+Yes; exception E8: "Yes, approve E8 (Recommended)"; GitHub: push and open the pull request; live delay: 0, not measured.
+
+1. **E8 applied.** `backend/ollama_service.py` splits Ollama's stream at `\n` only, with the same small reader as the voice
+   client. Nothing else in the file changed. Tests in `tests/test_stream_line_splitting.py`: a reply holding a raw U+0085,
+   U+2028 or U+2029 arrives whole, and ordinary streams give exactly the lines httpx gave. The characters were only ever
+   produced with a fake stream; a real Ollama has not been seen sending them.
